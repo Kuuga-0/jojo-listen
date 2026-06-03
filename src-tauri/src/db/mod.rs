@@ -233,14 +233,15 @@ pub fn get_setting(conn: &Connection, key: &str) -> Result<Option<String>> {
 mod tests {
     use super::*;
     use std::fs;
-    use tempfile::tempdir;
+    use tempfile::{tempdir, TempDir};
 
-    fn create_test_db() -> (Connection, PathBuf) {
+    // Return TempDir so the directory stays alive for the test's lifetime.
+    // Returning PathBuf drops the guard immediately and SQLite sees a readonly fs.
+    fn create_test_db() -> (Connection, TempDir) {
         let dir = tempdir().unwrap();
         let db_path = dir.path().join("test.db");
         let conn = Connection::open(&db_path).unwrap();
 
-        // Create migrations dir and file
         let migrations_dir = dir.path().join("migrations");
         fs::create_dir_all(&migrations_dir).unwrap();
         fs::write(
@@ -250,7 +251,7 @@ mod tests {
         .unwrap();
 
         run_migrations(&conn, dir.path()).unwrap();
-        (conn, dir.path().to_path_buf())
+        (conn, dir)
     }
 
     #[test]

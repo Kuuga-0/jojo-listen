@@ -29,7 +29,7 @@ CREATE TABLE IF NOT EXISTS subtitles (
 -- Watch progress table
 CREATE TABLE IF NOT EXISTS watch_progress (
     id INTEGER PRIMARY KEY AUTOINCREMENT,
-    video_id INTEGER NOT NULL,
+    video_id INTEGER NOT NULL UNIQUE,
     position_seconds REAL NOT NULL DEFAULT 0,
     playback_rate REAL NOT NULL DEFAULT 1.0,
     last_position INTEGER NOT NULL DEFAULT 0,
