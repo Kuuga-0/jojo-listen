@@ -1,0 +1,35 @@
+{
+  "id": "jojo-listen-desktop",
+  "name": "jojo-listen-desktop",
+  "title": "JoJo Listen — 100LS Desktop App MVP",
+  "description": "Tauri v2 + React desktop English-learning app: import local video+subtitle, keyboard-driven 100LS playback, click subtitle → LLM analysis, stealth dual-mode.",
+  "status": "completed",
+  "dev_type": "feature",
+  "scope": null,
+  "package": null,
+  "priority": "P1",
+  "creator": "Season",
+  "assignee": "Season",
+  "createdAt": "2026-04-21",
+  "completedAt": "2026-05-20",
+  "branch": "master",
+  "base_branch": "master",
+  "worktree_path": null,
+  "commit": "f1c051e",
+  "pr_url": null,
+  "subtasks": [],
+  "children": [],
+  "parent": null,
+  "relatedFiles": [
+    "src-tauri/",
+    "src/",
+    "package.json",
+    "vitest.config.ts"
+  ],
+  "notes": "Migrated from .sisyphus on 2026-05-20. Original plan in prd.md, wave-by-wave implementation log in notes.md. MVP all 13 features completed in commit f1c051e.",
+  "meta": {
+    "migrated_from": ".sisyphus/plans/jojo-listen-desktop.md",
+    "sisyphus_session_count": 23,
+    "waves_completed": 5
+  }
+}

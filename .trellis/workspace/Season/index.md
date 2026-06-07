@@ -1,0 +1,43 @@
+# Workspace Index - Season
+
+> Journal tracking for AI development sessions.
+
+---
+
+## Current Status
+
+<!-- @@@auto:current-status -->
+- **Active File**: `journal-1.md`
+- **Total Sessions**: 3
+- **Last Active**: 2026-05-20
+<!-- @@@/auto:current-status -->
+
+---
+
+## Active Documents
+
+<!-- @@@auto:active-documents -->
+| File | Lines | Status |
+|------|-------|--------|
+| `journal-1.md` | ~130 | Active |
+<!-- @@@/auto:active-documents -->
+
+---
+
+## Session History
+
+<!-- @@@auto:session-history -->
+| # | Date | Title | Commits | Branch |
+|---|------|-------|---------|--------|
+| 1 | 2026-05-20 | Migrate .sisyphus → .trellis | - | `master` |
+| 2 | 2026-04-21 | Wave 1 — Foundation + Validation (backfilled) | `2fee51c` | `master` |
+| 3 | 2026-05-19 | Wave 2 — Core Modules + UI (backfilled) | `f1c051e` | `master` |
+<!-- @@@/auto:session-history -->
+
+---
+
+## Notes
+
+- Sessions are appended to journal files
+- New journal file created when current exceeds 2000 lines
+- Use `add_session.py` to record sessions
