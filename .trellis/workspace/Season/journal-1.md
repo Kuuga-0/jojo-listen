@@ -159,3 +159,37 @@ Grepped every Must-NOT item from `jojo-listen-desktop/prd.md`. All clean:
 - `.trellis/spec/frontend/*.md` — six populated spec files
 - `.trellis/tasks/05-20-final-audit/` — task directory (prd.md, jsonl, task.json)
 - A pile of pre-existing untracked Trellis-init scaffolding (`.trellis/scripts/`, `.trellis/workflow.md`, `.claude/`, `.github/`, `AGENTS.md`, etc.) that was present at session start.
+
+
+## Session 4: Trellis adoption + final audit wrap-up
+
+**Date**: 2026-06-08
+**Task**: Trellis adoption + final audit wrap-up
+**Branch**: `master`
+
+### Summary
+
+Populated frontend spec and recorded the final-audit task (e66d0c9); adopted Trellis workflow infrastructure under .claude/.trellis/.github and retired the legacy .sisyphus plan/notes by migrating them into .trellis/tasks/jojo-listen-desktop (5f2982f). Archived both completed tasks (05-20-final-audit, jojo-listen-desktop).
+
+### Main Changes
+
+(Add details)
+
+### Git Commits
+
+| Hash | Message |
+|------|---------|
+| `e66d0c9` | (see git log) |
+| `5f2982f` | (see git log) |
+
+### Testing
+
+- [OK] (Add test results)
+
+### Status
+
+[OK] **Completed**
+
+### Next Steps
+
+- None - task complete
