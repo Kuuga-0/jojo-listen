@@ -24,6 +24,7 @@ Zustand, Context-for-app-state, or `localStorage`.
 | [State Management](./state-management.md) | `useState` / hooks / SQLite / Keychain — no Redux |
 | [Type Safety](./type-safety.md) | Strict TS, `interface` vs `type`, no `any`, no Zod |
 | [Quality Guidelines](./quality-guidelines.md) | TDD, Vitest, `cargo test`, verification commands |
+| [Window Chrome](./window-chrome.md) | Tray + surface contract, event names, global keybindings |
 
 ---
 
@@ -35,7 +36,13 @@ them is a regression:
 - **No mobile code.** Desktop Tauri only.
 - **No libmpv / FFmpeg.** HTML5 `<video>` is the only playback path.
 - **No streaming LLM responses.** Single non-streaming JSON only.
-- **No multiple Tauri windows.** Mode switching is CSS-only.
+- **No multiple Tauri windows.** The single window reshapes between popover,
+  mini, and subtitle-bar surfaces via runtime `setSize` / `setPosition` /
+  `setDecorations` / `setVisible` calls. See
+  [Window Chrome](./window-chrome.md) for the surface contract.
+- **Tray-only personality.** Window starts hidden; menubar (macOS) /
+  system-tray (Windows) icon is the canonical entry point. No Dock icon
+  (`LSUIElement = true`) and no taskbar entry (`skipTaskbar: true`).
 - **No regex word segmentation.** Use `Intl.Segmenter` (with a char-by-char
   fallback).
 - **No API key in plain text.** Keychain only — never `tauri-plugin-store`,

@@ -48,7 +48,7 @@ const KEYBINDINGS: Keybinding[] = [
   { inWindow: 't', globalKey: 'T', description: 'Toggle click-through' },
   { inWindow: ',', globalKey: ',', description: 'Open settings' },
   { inWindow: 'Escape', globalKey: 'Esc', description: 'Close / Exit' },
-  { inWindow: '—', globalKey: 'J', description: 'Show / hide popover' },
+  { inWindow: '-', globalKey: 'J', description: 'Show / hide popover' },
 ];
 
 function isMacPlatform(): boolean {

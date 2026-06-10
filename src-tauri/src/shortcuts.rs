@@ -149,3 +149,83 @@ pub fn set_global_shortcuts_enabled(app: AppHandle, enabled: bool) -> Result<(),
     }
     Ok(())
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// Sanity check on the shortcut table itself. The PRD requires all 15
+    /// in-window actions to have global twins, plus the new toggle-popover
+    /// binding (16 total).
+    #[test]
+    fn test_shortcut_table_has_16_entries() {
+        assert_eq!(SHORTCUTS.len(), 16);
+    }
+
+    /// Each action id is unique and matches the frontend's dispatch map in
+    /// `useGlobalShortcutEvents.ts`. Catching a typo here saves a "nothing
+    /// happens when I press the key" debugging session.
+    #[test]
+    fn test_shortcut_action_ids_are_unique() {
+        let mut seen = std::collections::HashSet::new();
+        for entry in SHORTCUTS {
+            assert!(
+                seen.insert(entry.0),
+                "duplicate action id in SHORTCUTS table: {}",
+                entry.0
+            );
+        }
+    }
+
+    /// macOS accelerators use Control+Command+ ; non-mac uses Control+Alt+.
+    /// Catches drift if a row gets added without the dual prefix shape.
+    #[test]
+    fn test_shortcut_accelerator_prefixes() {
+        for entry in SHORTCUTS {
+            assert!(
+                entry.1.starts_with("Control+Command+"),
+                "macOS accelerator for {} missing Control+Command+ prefix: {}",
+                entry.0,
+                entry.1
+            );
+            assert!(
+                entry.2.starts_with("Control+Alt+"),
+                "windows/linux accelerator for {} missing Control+Alt+ prefix: {}",
+                entry.0,
+                entry.2
+            );
+        }
+    }
+
+    /// The platform selector hands back the correct half of each tuple.
+    #[test]
+    fn test_accelerator_for_returns_platform_specific_value() {
+        let entry: (&'static str, &'static str, &'static str) =
+            ("play_pause", "Control+Command+KeyP", "Control+Alt+KeyP");
+        // Borrow the local as 'static is OK because the test is single-tick.
+        let leaked: &'static (&'static str, &'static str, &'static str) =
+            Box::leak(Box::new(entry));
+        let chosen = accelerator_for(leaked);
+        #[cfg(target_os = "macos")]
+        assert_eq!(chosen, "Control+Command+KeyP");
+        #[cfg(not(target_os = "macos"))]
+        assert_eq!(chosen, "Control+Alt+KeyP");
+    }
+
+    /// AC10 covers "toggle the master switch off → all `⌃⌘*` bindings
+    /// inactive without restart; toggling on re-registers them."
+    ///
+    /// Exercising `register_all` / `unregister_all` requires a running
+    /// `tauri_plugin_global_shortcut` plugin instance, which itself needs
+    /// a full `tauri::App` setup. We do not spin up a windowed app inside
+    /// `cargo test --lib` because the global-hotkey crate requires a main
+    /// thread message pump on macOS.
+    ///
+    /// Manual verification step: PRD AC10 verification log entry (Phase 15
+    /// of implement.md).
+    #[test]
+    #[ignore = "requires a running Tauri runtime + global-hotkey main thread"]
+    fn test_master_switch_round_trip() {
+        // intentionally empty — see doc comment for rationale
+    }
+}
