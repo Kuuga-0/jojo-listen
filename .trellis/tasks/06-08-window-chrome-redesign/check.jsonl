@@ -1,0 +1,7 @@
+{"file": ".trellis/tasks/06-08-window-chrome-redesign/prd.md", "reason": "AC1-AC12 are the verification matrix"}
+{"file": ".trellis/tasks/06-08-window-chrome-redesign/design.md", "reason": "Pre-flight check section + anti-slop discipline are explicit pass/fail items"}
+{"file": ".trellis/spec/frontend/quality-guidelines.md", "reason": "TDD with Vitest, cargo test, build commands"}
+{"file": ".trellis/spec/frontend/type-safety.md", "reason": "No any, strict TS contract"}
+{"file": ".trellis/spec/frontend/component-guidelines.md", "reason": "Components and styling conventions to enforce on new files"}
+{"file": ".trellis/spec/frontend/hook-guidelines.md", "reason": "Hook patterns for any new hooks added (Popover, NowPlayingStrip)"}
+{"file": ".trellis/spec/frontend/index.md", "reason": "Project Must NOT list, including single-window constraint"}
