@@ -90,7 +90,7 @@ describe('PlayerSurface', () => {
         </PlayerSurface>,
       );
 
-      // Still in the tree — just visually hidden.
+      // Still in the tree, just visually hidden.
       expect(screen.getByTestId('hidden-video')).toBeInTheDocument();
     });
 

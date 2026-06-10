@@ -56,8 +56,8 @@ describe('SubtitleBar', () => {
   it('swaps the border to the accent tint when click-through is on', () => {
     render(<SubtitleBar isClickThrough={true} />);
 
-    const root = screen.getByTestId('subtitle-bar');
-    expect(root).toHaveStyle({ borderColor: 'rgba(108, 99, 255, 0.3)' });
+    const root = screen.getByTestId('subtitle-bar') as HTMLElement;
+    expect(root.style.borderColor).toBe('var(--accent-soft)');
   });
 
   it('calls setIgnoreCursorEvents(true) when click-through turns on', () => {

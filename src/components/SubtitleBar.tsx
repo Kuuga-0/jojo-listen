@@ -29,7 +29,7 @@ export function SubtitleBar({ subtitleContent, isClickThrough }: SubtitleBarProp
   }, [isClickThrough]);
 
   const borderColor = isClickThrough
-    ? 'rgba(108, 99, 255, 0.3)'
+    ? 'var(--accent-soft)'
     : 'var(--border)';
 
   return (

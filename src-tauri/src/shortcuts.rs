@@ -226,6 +226,6 @@ mod tests {
     #[test]
     #[ignore = "requires a running Tauri runtime + global-hotkey main thread"]
     fn test_master_switch_round_trip() {
-        // intentionally empty — see doc comment for rationale
+        // intentionally empty, see doc comment for rationale
     }
 }

@@ -6,11 +6,11 @@
 //! context menu wired here.
 //!
 //! Events emitted to the frontend:
-//! - `tray://toggle-popover` — left-click on the tray icon
-//! - `tray://show-popover` — "Show popover" menu item
-//! - `tray://surface-mini` — "Mini player" menu item
-//! - `tray://surface-subtitle-bar` — "Subtitle bar" menu item
-//! - `tray://open-settings` — "Settings…" menu item
+//! - `tray://toggle-popover`: left-click on the tray icon
+//! - `tray://show-popover`: "Show popover" menu item
+//! - `tray://surface-mini`: "Mini player" menu item
+//! - `tray://surface-subtitle-bar`: "Subtitle bar" menu item
+//! - `tray://open-settings`: "Settings…" menu item
 //!
 //! The `quit` menu item is the only one handled directly in Rust (it calls
 //! `app.exit(0)`); everything else is dispatched to the frontend.
@@ -185,7 +185,7 @@ mod tests {
     #[test]
     #[ignore = "requires a running Tauri runtime + tray + window event loop"]
     fn test_close_window_hides_does_not_exit() {
-        // intentionally empty — see doc comment for rationale
+        // intentionally empty, see doc comment for rationale
     }
 
     /// Structural sanity: tray menu items besides `quit` all forward to a

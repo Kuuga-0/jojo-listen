@@ -10,7 +10,7 @@ export interface PlayerSurfaceProps {
   children: ReactNode;
   /** Optional subtitle line; appears as a bottom overlay in mini, full surface in subtitle-bar. */
   subtitleContent?: ReactNode;
-  /** Click-through state — only meaningful in subtitle-bar mode. */
+  /** Click-through state, only meaningful in subtitle-bar mode. */
   isClickThrough: boolean;
 }
 
