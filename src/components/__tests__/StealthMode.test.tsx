@@ -385,13 +385,13 @@ describe('StealthMode', () => {
     it('displays always-on-top indicator in mini mode', () => {
       render(<TestWrapper initialMode="mini" />);
 
-      expect(screen.getByText('📌 Always on Top')).toBeInTheDocument();
+      expect(screen.getByText(/Always on Top/)).toBeInTheDocument();
     });
 
     it('displays always-on-top indicator in subtitle-bar mode', () => {
       render(<TestWrapper initialMode="subtitle-bar" />);
 
-      expect(screen.getByText('📌 Always on Top')).toBeInTheDocument();
+      expect(screen.getByText(/Always on Top/)).toBeInTheDocument();
     });
 
     it('does not display always-on-top indicator in normal mode', () => {

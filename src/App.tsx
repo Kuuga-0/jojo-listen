@@ -1,5 +1,6 @@
 import { useState, useRef, useCallback, useEffect, type ReactNode } from 'react';
 import { open } from '@tauri-apps/plugin-dialog';
+import { FolderOpen, FileText, ArrowLeft, Repeat } from '@phosphor-icons/react';
 import { VideoPlayer, type VideoPlayerHandle } from './components/VideoPlayer';
 import { SubtitleRenderer, type DisplayMode } from './components/SubtitleRenderer';
 import { AnalysisCard } from './components/AnalysisCard';
@@ -276,7 +277,7 @@ function AppContent() {
 
       <div style={styles.homeActions}>
         <button style={styles.importButton} onClick={handleImportVideo} data-testid="import-video-button">
-          📂 Import Video
+          <FolderOpen weight="regular" size={16} /> Import Video
         </button>
         <button
           style={styles.importButton}
@@ -284,7 +285,7 @@ function AppContent() {
           disabled={!videoSrc}
           data-testid="import-subtitle-button"
         >
-          📝 Import Subtitle
+          <FileText weight="regular" size={16} /> Import Subtitle
         </button>
       </div>
 
@@ -294,7 +295,7 @@ function AppContent() {
         <div style={styles.playerSection} data-testid="player-section">
           <VideoPlayer ref={playerRef} />
           <button style={styles.backButton} onClick={handleBackToHome} data-testid="back-home-button">
-            ← Back to Library
+            <ArrowLeft weight="regular" size={16} /> Back to Library
           </button>
         </div>
       )}
@@ -352,20 +353,31 @@ function AppContent() {
       >
         <div style={styles.playerWrapper}>
           <div style={styles.playerTopBar}>
-            <button style={styles.iconButton} onClick={handleBackToHome} data-testid="back-home-button-player">
-              ←
+            <button
+              style={styles.iconButton}
+              onClick={handleBackToHome}
+              data-testid="back-home-button-player"
+              aria-label="Back to library"
+            >
+              <ArrowLeft weight="regular" size={16} />
             </button>
             <span style={styles.playerTitle}>{currentVideo?.fileName ?? 'Player'}</span>
             <div style={styles.playerTopBarActions}>
-              <button style={styles.iconButton} onClick={handleImportVideo} data-testid="import-video-player">
-                📂
+              <button
+                style={styles.iconButton}
+                onClick={handleImportVideo}
+                data-testid="import-video-player"
+                aria-label="Import video"
+              >
+                <FolderOpen weight="regular" size={16} />
               </button>
               <button
                 style={styles.iconButton}
                 onClick={handleImportSubtitle}
                 data-testid="import-subtitle-player"
+                aria-label="Import subtitle"
               >
-                📝
+                <FileText weight="regular" size={16} />
               </button>
             </div>
           </div>
@@ -378,7 +390,11 @@ function AppContent() {
             <div style={styles.abLoopIndicator} data-testid="ab-loop-indicator">
               {abLoop.status === 'a_set' && `A: ${abLoop.aTime?.toFixed(1)}s`}
               {abLoop.status === 'ab_set' && `A: ${abLoop.aTime?.toFixed(1)}s → B: ${abLoop.bTime?.toFixed(1)}s`}
-              {abLoop.status === 'looping' && `🔁 A: ${abLoop.aTime?.toFixed(1)}s → B: ${abLoop.bTime?.toFixed(1)}s`}
+              {abLoop.status === 'looping' && (
+                <>
+                  <Repeat weight="regular" size={16} /> {`A: ${abLoop.aTime?.toFixed(1)}s → B: ${abLoop.bTime?.toFixed(1)}s`}
+                </>
+              )}
             </div>
           )}
 

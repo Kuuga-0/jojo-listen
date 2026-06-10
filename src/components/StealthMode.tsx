@@ -1,6 +1,7 @@
 import { useState, useCallback, useEffect, useRef } from 'react';
 import { getCurrentWindow } from '@tauri-apps/api/window';
 import { LogicalSize, LogicalPosition } from '@tauri-apps/api/dpi';
+import { PushPin } from '@phosphor-icons/react';
 
 export type StealthMode = 'normal' | 'mini' | 'subtitle-bar';
 
@@ -181,7 +182,9 @@ export function StealthMode({
           {currentMode.charAt(0).toUpperCase() + currentMode.slice(1)} Mode
         </span>
         {currentMode !== 'normal' && (
-          <span style={styles.alwaysOnTopIndicator}>📌 Always on Top</span>
+          <span style={styles.alwaysOnTopIndicator}>
+            <PushPin weight="regular" size={16} /> Always on Top
+          </span>
         )}
         {currentMode === 'subtitle-bar' && isClickThrough && (
           <span style={styles.clickThroughIndicator}>Click-through</span>

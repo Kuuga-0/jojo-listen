@@ -44,12 +44,12 @@ describe('VideoPlayer', () => {
   it('renders idle state by default', () => {
     render(<VideoPlayer />);
     expect(screen.getByRole('button', { name: /import video/i })).toBeTruthy();
-    expect(screen.getByText('▶ Play')).toBeTruthy();
+    expect(screen.getByRole('button', { name: /play/i })).toBeTruthy();
   });
 
   it('disables play button when no video is loaded', () => {
     render(<VideoPlayer />);
-    const playButton = screen.getByText('▶ Play') as HTMLButtonElement;
+    const playButton = screen.getByRole('button', { name: /play/i }) as HTMLButtonElement;
     expect(playButton.disabled).toBe(true);
   });
 

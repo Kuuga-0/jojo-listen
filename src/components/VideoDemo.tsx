@@ -8,6 +8,7 @@
  */
 
 import { useState, useRef, useCallback } from 'react';
+import { Play, Pause } from '@phosphor-icons/react';
 import { convertFileSrc, PLAYBACK_RATES, type PlaybackRate } from '../lib/player/video';
 
 export function VideoDemo() {
@@ -117,7 +118,11 @@ export function VideoDemo() {
             ...(videoSrc ? styles.buttonEnabled : styles.buttonDisabled),
           }}
         >
-          {isPlaying ? '⏸ Pause' : '▶ Play'}
+          {isPlaying ? (
+            <><Pause weight="regular" size={16} /> Pause</>
+          ) : (
+            <><Play weight="regular" size={16} /> Play</>
+          )}
         </button>
 
         {/* Playback Rate Buttons */}

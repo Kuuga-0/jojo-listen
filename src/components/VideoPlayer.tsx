@@ -6,6 +6,7 @@ import {
   forwardRef,
 } from 'react';
 import { open } from '@tauri-apps/plugin-dialog';
+import { Play, Pause, FolderOpen, FileText } from '@phosphor-icons/react';
 import { convertFileSrc, PLAYBACK_RATES, type PlaybackRate } from '../lib/player/video';
 import { detectSubtitleFormat, parseSubtitle } from '../lib/subtitle';
 import type { SubtitleCue } from '../lib/subtitle/types';
@@ -286,7 +287,11 @@ export const VideoPlayer = forwardRef<VideoPlayerHandle, VideoPlayerProps>(
               ...(videoSrc ? styles.buttonEnabled : styles.buttonDisabled),
             }}
           >
-            {playbackState === 'playing' ? '⏸ Pause' : '▶ Play'}
+            {playbackState === 'playing' ? (
+              <><Pause weight="regular" size={16} /> Pause</>
+            ) : (
+              <><Play weight="regular" size={16} /> Play</>
+            )}
           </button>
 
           <div style={styles.rateContainer}>
@@ -321,7 +326,7 @@ export const VideoPlayer = forwardRef<VideoPlayerHandle, VideoPlayerProps>(
 
         <div style={styles.importControls}>
           <button onClick={handleImportVideo} style={styles.importButton}>
-            📂 Import Video
+            <FolderOpen weight="regular" size={16} /> Import Video
           </button>
           <button
             onClick={handleImportSubtitle}
@@ -331,7 +336,7 @@ export const VideoPlayer = forwardRef<VideoPlayerHandle, VideoPlayerProps>(
               ...(!videoSrc ? styles.buttonDisabled : {}),
             }}
           >
-            📝 Import Subtitle
+            <FileText weight="regular" size={16} /> Import Subtitle
           </button>
           {cues.length > 0 && (
             <span style={styles.cueCount}>{cues.length} cues loaded</span>

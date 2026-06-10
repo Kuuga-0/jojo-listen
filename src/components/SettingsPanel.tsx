@@ -1,5 +1,6 @@
 import { useState, useEffect, useCallback } from 'react';
 import { invoke } from '@tauri-apps/api/core';
+import { X } from '@phosphor-icons/react';
 import { getItem, saveItem, removeItem } from 'tauri-plugin-keychain';
 
 export type SubtitleMode = 'word-segmented' | 'word-segmented-translation' | 'plain' | 'plain-translation';
@@ -188,7 +189,7 @@ export function SettingsPanel({ isOpen, onClose }: SettingsPanelProps) {
         <div style={styles.header}>
           <h2 style={styles.title}>Settings</h2>
           <button style={styles.closeButton} onClick={onClose} aria-label="Close settings" data-testid="close-settings-button">
-            ✕
+            <X weight="regular" size={16} />
           </button>
         </div>
 

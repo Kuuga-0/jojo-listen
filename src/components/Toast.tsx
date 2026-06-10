@@ -1,4 +1,5 @@
-import { useState, useCallback, useRef, useEffect, createContext, useContext, type ReactNode } from 'react';
+import { useState, useCallback, useRef, useEffect, createContext, useContext, type ComponentType, type ReactNode } from 'react';
+import { XCircle, Warning, CheckCircle, Info, X, type IconProps } from '@phosphor-icons/react';
 
 export type ToastType = 'error' | 'warning' | 'success' | 'info';
 
@@ -110,6 +111,7 @@ interface ToastItemProps {
 
 function ToastItem({ toast, onDismiss }: ToastItemProps) {
   const typeStyles = TYPE_STYLES[toast.type];
+  const Icon = ICONS[toast.type];
 
   return (
     <div
@@ -117,7 +119,9 @@ function ToastItem({ toast, onDismiss }: ToastItemProps) {
       data-testid={`toast-${toast.id}`}
       role="alert"
     >
-      <span style={styles.icon}>{ICONS[toast.type]}</span>
+      <span style={styles.icon}>
+        <Icon weight="regular" size={16} />
+      </span>
       <span style={styles.message}>{toast.message}</span>
       <button
         style={styles.dismissButton}
@@ -125,17 +129,17 @@ function ToastItem({ toast, onDismiss }: ToastItemProps) {
         data-testid={`toast-dismiss-${toast.id}`}
         aria-label="Dismiss"
       >
-        ✕
+        <X weight="regular" size={16} />
       </button>
     </div>
   );
 }
 
-const ICONS: Record<ToastType, string> = {
-  error: '❌',
-  warning: '⚠️',
-  success: '✅',
-  info: 'ℹ️',
+const ICONS: Record<ToastType, ComponentType<IconProps>> = {
+  error: XCircle,
+  warning: Warning,
+  success: CheckCircle,
+  info: Info,
 };
 
 const TYPE_STYLES: Record<ToastType, React.CSSProperties> = {

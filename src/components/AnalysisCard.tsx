@@ -1,4 +1,5 @@
 import { useEffect, useCallback, useState } from 'react';
+import { X, Warning } from '@phosphor-icons/react';
 import type { LLMResponse } from '../lib/llm/types';
 
 export interface AnalysisCardProps {
@@ -75,7 +76,7 @@ export function AnalysisCard({
           aria-label="Close analysis"
           data-testid="close-button"
         >
-          ✕
+          <X weight="regular" size={16} />
         </button>
 
         {isLoading && (
@@ -92,7 +93,9 @@ export function AnalysisCard({
 
         {error && !isLoading && (
           <div style={styles.errorContainer} data-testid="error-state">
-            <div style={styles.errorIcon}>⚠️</div>
+            <div style={styles.errorIcon}>
+              <Warning weight="regular" size={48} />
+            </div>
             <div style={styles.errorMessage}>{error}</div>
             {onRetry && (
               <button

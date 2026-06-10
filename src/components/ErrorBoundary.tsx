@@ -1,4 +1,5 @@
 import { Component, type ErrorInfo, type ReactNode } from 'react';
+import { Warning, ClipboardText, CaretDown, CaretRight } from '@phosphor-icons/react';
 
 interface ErrorBoundaryProps {
   children?: ReactNode;
@@ -81,7 +82,9 @@ export class ErrorBoundary extends Component<ErrorBoundaryProps, ErrorBoundarySt
 
       return (
         <div style={styles.container} data-testid="error-boundary">
-          <div style={styles.icon}>⚠️</div>
+          <div style={styles.icon}>
+            <Warning weight="regular" size={48} />
+          </div>
           <h2 style={styles.title}>Something went wrong</h2>
           <p style={styles.message}>{error.message}</p>
 
@@ -95,7 +98,7 @@ export class ErrorBoundary extends Component<ErrorBoundaryProps, ErrorBoundarySt
           </div>
 
           <button style={styles.copyButton} onClick={this.handleCopyError} data-testid="error-copy-button">
-            📋 Copy Error Details
+            <ClipboardText weight="regular" size={16} /> Copy Error Details
           </button>
 
           {errorInfo?.componentStack && (
@@ -105,7 +108,11 @@ export class ErrorBoundary extends Component<ErrorBoundaryProps, ErrorBoundarySt
                 onClick={this.handleToggleStack}
                 data-testid="error-stack-toggle"
               >
-                {showStack ? '▼ Hide Stack Trace' : '▶ Show Stack Trace'}
+                {showStack ? (
+                  <><CaretDown weight="regular" size={16} /> Hide Stack Trace</>
+                ) : (
+                  <><CaretRight weight="regular" size={16} /> Show Stack Trace</>
+                )}
               </button>
               {showStack && (
                 <pre style={styles.stackTrace} data-testid="error-stack-trace">
