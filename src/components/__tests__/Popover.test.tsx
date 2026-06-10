@@ -9,6 +9,12 @@ vi.mock('@tauri-apps/api/core', () => ({
   invoke: (...args: unknown[]) => mockInvoke(...args),
 }));
 
+vi.mock('tauri-plugin-keychain', () => ({
+  getItem: vi.fn().mockResolvedValue(null),
+  saveItem: vi.fn().mockResolvedValue(undefined),
+  removeItem: vi.fn().mockResolvedValue(undefined),
+}));
+
 vi.mock('motion/react', async () => {
   const React = await import('react');
   return {
@@ -48,7 +54,6 @@ const baseProps = {
   onImportVideo: vi.fn(),
   onVideoSelect: vi.fn(),
   onLaunchSurface: vi.fn(),
-  onOpenSettings: vi.fn(),
   onPlayPause: vi.fn(),
   onPrevSub: vi.fn(),
   onNextSub: vi.fn(),
@@ -60,14 +65,19 @@ const baseProps = {
   onCycleSpeed: vi.fn(),
 };
 
+function defaultInvokeImpl(cmd: string): Promise<unknown> {
+  if (cmd === 'get_setting') return Promise.resolve(null);
+  if (cmd === 'set_setting') return Promise.resolve(undefined);
+  if (cmd === 'is_first_launch') return Promise.resolve(false);
+  if (cmd === 'mark_onboarding_shown') return Promise.resolve(undefined);
+  if (cmd === 'get_global_shortcuts_enabled') return Promise.resolve(true);
+  return Promise.resolve(undefined);
+}
+
 describe('Popover', () => {
   beforeEach(() => {
     vi.clearAllMocks();
-    mockInvoke.mockImplementation((cmd: string) => {
-      if (cmd === 'get_setting') return Promise.resolve(null);
-      if (cmd === 'set_setting') return Promise.resolve(undefined);
-      return Promise.resolve(undefined);
-    });
+    mockInvoke.mockImplementation((cmd: string) => defaultInvokeImpl(cmd));
   });
 
   it('renders idle layout with empty state when no videos exist', async () => {
@@ -149,7 +159,7 @@ describe('Popover', () => {
   it('renders the collapsed hint line when collapse setting is true', async () => {
     mockInvoke.mockImplementation((cmd: string) => {
       if (cmd === 'get_setting') return Promise.resolve('true');
-      return Promise.resolve(undefined);
+      return defaultInvokeImpl(cmd);
     });
     const video = makeVideo({ fileName: 'collapse-me.mp4' });
     render(<Popover {...baseProps} currentVideo={video} />);
@@ -157,5 +167,103 @@ describe('Popover', () => {
       expect(screen.getByTestId('popover-collapsed-hint')).toBeInTheDocument();
     });
     expect(screen.queryByTestId('now-playing-strip')).not.toBeInTheDocument();
+  });
+
+  describe('Subscreen navigation', () => {
+    it('shows library screen by default and renders settings on gear click', async () => {
+      render(<Popover {...baseProps} />);
+      expect(screen.getByTestId('popover-library-screen')).toBeInTheDocument();
+      expect(screen.queryByTestId('popover-settings-screen')).not.toBeInTheDocument();
+
+      fireEvent.click(screen.getByTestId('popover-settings-button'));
+
+      await waitFor(() => {
+        expect(screen.getByTestId('popover-settings-screen')).toBeInTheDocument();
+      });
+      expect(screen.queryByTestId('popover-library-screen')).not.toBeInTheDocument();
+    });
+
+    it('returns to library when settings back button is clicked', async () => {
+      render(<Popover {...baseProps} />);
+      fireEvent.click(screen.getByTestId('popover-settings-button'));
+
+      await waitFor(() => {
+        expect(screen.getByTestId('settings-back-button')).toBeInTheDocument();
+      });
+
+      fireEvent.click(screen.getByTestId('settings-back-button'));
+
+      await waitFor(() => {
+        expect(screen.getByTestId('popover-library-screen')).toBeInTheDocument();
+      });
+    });
+
+    it('respects controlled subscreen prop', async () => {
+      const onSubscreenChange = vi.fn();
+      const { rerender } = render(
+        <Popover {...baseProps} subscreen="library" onSubscreenChange={onSubscreenChange} />,
+      );
+      expect(screen.getByTestId('popover-library-screen')).toBeInTheDocument();
+
+      rerender(
+        <Popover {...baseProps} subscreen="settings" onSubscreenChange={onSubscreenChange} />,
+      );
+
+      await waitFor(() => {
+        expect(screen.getByTestId('popover-settings-screen')).toBeInTheDocument();
+      });
+    });
+
+    it('notifies parent via onSubscreenChange when navigating', async () => {
+      const onSubscreenChange = vi.fn();
+      render(<Popover {...baseProps} onSubscreenChange={onSubscreenChange} />);
+      fireEvent.click(screen.getByTestId('popover-settings-button'));
+      await waitFor(() => {
+        expect(onSubscreenChange).toHaveBeenCalledWith('settings');
+      });
+    });
+  });
+
+  describe('Onboarding banner', () => {
+    it('renders the onboarding banner on first launch', async () => {
+      mockInvoke.mockImplementation((cmd: string) => {
+        if (cmd === 'is_first_launch') return Promise.resolve(true);
+        return defaultInvokeImpl(cmd);
+      });
+      render(<Popover {...baseProps} />);
+      await waitFor(() => {
+        expect(screen.getByTestId('onboarding-banner')).toBeInTheDocument();
+      });
+    });
+
+    it('does not render the banner when not first launch', async () => {
+      mockInvoke.mockImplementation((cmd: string) => {
+        if (cmd === 'is_first_launch') return Promise.resolve(false);
+        return defaultInvokeImpl(cmd);
+      });
+      render(<Popover {...baseProps} />);
+      await waitFor(() => {
+        expect(screen.getByTestId('popover-library-screen')).toBeInTheDocument();
+      });
+      expect(screen.queryByTestId('onboarding-banner')).not.toBeInTheDocument();
+    });
+
+    it('dismisses banner and persists via mark_onboarding_shown', async () => {
+      mockInvoke.mockImplementation((cmd: string) => {
+        if (cmd === 'is_first_launch') return Promise.resolve(true);
+        return defaultInvokeImpl(cmd);
+      });
+      render(<Popover {...baseProps} />);
+      await waitFor(() => {
+        expect(screen.getByTestId('onboarding-banner')).toBeInTheDocument();
+      });
+
+      fireEvent.click(screen.getByTestId('onboarding-dismiss'));
+
+      await waitFor(() => {
+        expect(screen.queryByTestId('onboarding-banner')).not.toBeInTheDocument();
+        expect(mockInvoke).toHaveBeenCalledWith('mark_onboarding_shown');
+      });
+    });
   });
 });

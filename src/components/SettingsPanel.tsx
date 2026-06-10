@@ -1,6 +1,6 @@
 import { useState, useEffect, useCallback } from 'react';
 import { invoke } from '@tauri-apps/api/core';
-import { X } from '@phosphor-icons/react';
+import { CaretLeft, ToggleLeft, ToggleRight } from '@phosphor-icons/react';
 import { getItem, saveItem, removeItem } from 'tauri-plugin-keychain';
 
 export type SubtitleMode = 'word-segmented' | 'word-segmented-translation' | 'plain' | 'plain-translation';
@@ -25,37 +25,50 @@ const DEFAULT_SETTINGS: Settings = {
 };
 
 interface Keybinding {
-  key: string;
+  /** In-window bare key. */
+  inWindow: string;
+  /** Global twin key character (used after the modifier prefix). */
+  globalKey: string;
   description: string;
 }
 
 const KEYBINDINGS: Keybinding[] = [
-  { key: 'Space', description: 'Play / Pause' },
-  { key: 'ArrowLeft', description: 'Seek backward 5s' },
-  { key: 'ArrowRight', description: 'Seek forward 5s' },
-  { key: 'ArrowUp', description: 'Previous subtitle' },
-  { key: 'ArrowDown', description: 'Next subtitle' },
-  { key: '1', description: 'Set A point' },
-  { key: '2', description: 'Set B point' },
-  { key: '3', description: 'Toggle A-B Loop' },
-  { key: '4', description: 'Clear A-B Loop' },
-  { key: '[', description: 'Decrease playback speed' },
-  { key: ']', description: 'Increase playback speed' },
-  { key: 's', description: 'Toggle stealth mode' },
-  { key: 't', description: 'Toggle click-through' },
-  { key: ',', description: 'Open settings' },
-  { key: 'Escape', description: 'Close / Exit' },
+  { inWindow: 'Space', globalKey: 'P', description: 'Play / Pause' },
+  { inWindow: 'ArrowLeft', globalKey: '[', description: 'Seek backward 5s' },
+  { inWindow: 'ArrowRight', globalKey: ']', description: 'Seek forward 5s' },
+  { inWindow: 'ArrowUp', globalKey: ';', description: 'Previous subtitle' },
+  { inWindow: 'ArrowDown', globalKey: "'", description: 'Next subtitle' },
+  { inWindow: '1', globalKey: 'A', description: 'Set A point' },
+  { inWindow: '2', globalKey: 'B', description: 'Set B point' },
+  { inWindow: '3', globalKey: 'L', description: 'Toggle A-B Loop' },
+  { inWindow: '4', globalKey: 'K', description: 'Clear A-B Loop' },
+  { inWindow: '[', globalKey: '-', description: 'Decrease playback speed' },
+  { inWindow: ']', globalKey: '=', description: 'Increase playback speed' },
+  { inWindow: 's', globalKey: 'S', description: 'Cycle player surface' },
+  { inWindow: 't', globalKey: 'T', description: 'Toggle click-through' },
+  { inWindow: ',', globalKey: ',', description: 'Open settings' },
+  { inWindow: 'Escape', globalKey: 'Esc', description: 'Close / Exit' },
+  { inWindow: '—', globalKey: 'J', description: 'Show / hide popover' },
 ];
 
-export interface SettingsPanelProps {
-  isOpen: boolean;
-  onClose: () => void;
+function isMacPlatform(): boolean {
+  if (typeof navigator === 'undefined') return true;
+  const platform = navigator.platform || '';
+  return /Mac|iPhone|iPod|iPad/i.test(platform);
 }
 
-type Tab = 'llm' | 'keybindings' | 'display';
+function formatGlobalBinding(globalKey: string, mac: boolean): string {
+  if (mac) {
+    return `⌃⌘${globalKey}`;
+  }
+  return `Ctrl+Alt+${globalKey}`;
+}
 
-export function SettingsPanel({ isOpen, onClose }: SettingsPanelProps) {
-  const [activeTab, setActiveTab] = useState<Tab>('llm');
+export interface SettingsPanelProps {
+  onBack: () => void;
+}
+
+export function SettingsPanel({ onBack }: SettingsPanelProps) {
   const [settings, setSettings] = useState<Settings>(DEFAULT_SETTINGS);
   const [apiKey, setApiKey] = useState('');
   const [apiKeyMasked, setApiKeyMasked] = useState('');
@@ -63,13 +76,14 @@ export function SettingsPanel({ isOpen, onClose }: SettingsPanelProps) {
   const [connectionTestResult, setConnectionTestResult] = useState<'success' | 'error' | null>(null);
   const [isSaving, setIsSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [globalShortcutsEnabled, setGlobalShortcutsEnabled] = useState(true);
+  const [mac] = useState(isMacPlatform());
 
   useEffect(() => {
-    if (isOpen) {
-      loadSettings();
-      loadApiKey();
-    }
-  }, [isOpen]);
+    loadSettings();
+    loadApiKey();
+    loadGlobalShortcutsEnabled();
+  }, []);
 
   const loadSettings = async () => {
     try {
@@ -108,6 +122,27 @@ export function SettingsPanel({ isOpen, onClose }: SettingsPanelProps) {
     }
   };
 
+  const loadGlobalShortcutsEnabled = async () => {
+    try {
+      const enabled = await invoke<boolean>('get_global_shortcuts_enabled');
+      setGlobalShortcutsEnabled(Boolean(enabled));
+    } catch (err) {
+      console.error('Failed to load global shortcuts state:', err);
+    }
+  };
+
+  const handleToggleGlobalShortcuts = useCallback(async () => {
+    const next = !globalShortcutsEnabled;
+    setGlobalShortcutsEnabled(next);
+    try {
+      await invoke('set_global_shortcuts_enabled', { enabled: next });
+    } catch (err) {
+      console.error('Failed to toggle global shortcuts:', err);
+      setGlobalShortcutsEnabled(!next);
+      setError(`Failed to update global shortcuts: ${err}`);
+    }
+  }, [globalShortcutsEnabled]);
+
   const testConnection = useCallback(async () => {
     setIsTestingConnection(true);
     setConnectionTestResult(null);
@@ -136,7 +171,7 @@ export function SettingsPanel({ isOpen, onClose }: SettingsPanelProps) {
         setError(`Connection failed: ${testResponse.status}`);
         setConnectionTestResult('error');
       }
-    } catch (err) {
+    } catch {
       setError('Connection failed: Network error');
       setConnectionTestResult('error');
     } finally {
@@ -161,13 +196,13 @@ export function SettingsPanel({ isOpen, onClose }: SettingsPanelProps) {
         await saveItem(API_KEY_ID, apiKey);
       }
 
-      onClose();
+      onBack();
     } catch (err) {
       setError(`Failed to save settings: ${err}`);
     } finally {
       setIsSaving(false);
     }
-  }, [settings, apiKey, onClose]);
+  }, [settings, apiKey, onBack]);
 
   const handleClearApiKey = useCallback(async () => {
     try {
@@ -179,443 +214,514 @@ export function SettingsPanel({ isOpen, onClose }: SettingsPanelProps) {
     }
   }, []);
 
-  if (!isOpen) {
-    return null;
-  }
-
   return (
-    <div style={styles.overlay} onClick={onClose} data-testid="settings-overlay">
-      <div style={styles.panel} onClick={(e) => e.stopPropagation()} data-testid="settings-panel">
-        <div style={styles.header}>
-          <h2 style={styles.title}>Settings</h2>
-          <button style={styles.closeButton} onClick={onClose} aria-label="Close settings" data-testid="close-settings-button">
-            <X weight="regular" size={16} />
+    <div style={styles.root} data-testid="settings-panel">
+      <header style={styles.header} data-testid="settings-header">
+        <div style={styles.headerLeft}>
+          <button
+            type="button"
+            style={styles.iconButton}
+            onClick={onBack}
+            aria-label="Back to library"
+            data-testid="settings-back-button"
+          >
+            <CaretLeft weight="regular" size={16} />
           </button>
+          <span style={styles.title}>Settings</span>
         </div>
+      </header>
 
-        <div style={styles.tabs} role="tablist" data-testid="settings-tabs">
-          <button
-            style={{ ...styles.tab, ...(activeTab === 'llm' ? styles.tabActive : {}) }}
-            onClick={() => setActiveTab('llm')}
-            role="tab"
-            aria-selected={activeTab === 'llm'}
-            data-testid="tab-llm"
-          >
-            LLM Config
-          </button>
-          <button
-            style={{ ...styles.tab, ...(activeTab === 'keybindings' ? styles.tabActive : {}) }}
-            onClick={() => setActiveTab('keybindings')}
-            role="tab"
-            aria-selected={activeTab === 'keybindings'}
-            data-testid="tab-keybindings"
-          >
-            Keybindings
-          </button>
-          <button
-            style={{ ...styles.tab, ...(activeTab === 'display' ? styles.tabActive : {}) }}
-            onClick={() => setActiveTab('display')}
-            role="tab"
-            aria-selected={activeTab === 'display'}
-            data-testid="tab-display"
-          >
-            Display
-          </button>
-        </div>
+      <div style={styles.scroll} data-testid="settings-scroll">
+        {/* ====== LLM Section ====== */}
+        <section style={styles.section} data-testid="settings-section-llm">
+          <div style={styles.sectionLabel}>LLM</div>
 
-        <div style={styles.content} role="tabpanel" data-testid={`tab-content-${activeTab}`}>
-          {activeTab === 'llm' && (
-            <div style={styles.tabContent} data-testid="llm-config-content">
-              <div style={styles.field}>
-                <label style={styles.label} htmlFor="api-url">API URL</label>
-                <input
-                  id="api-url"
-                  type="text"
-                  value={settings.apiUrl}
-                  onChange={(e) => setSettings({ ...settings, apiUrl: e.target.value })}
-                  style={styles.input}
-                  placeholder="https://api.openai.com/v1"
-                  data-testid="api-url-input"
-                />
-              </div>
+          <div style={styles.field}>
+            <label style={styles.label} htmlFor="api-url">API URL</label>
+            <input
+              id="api-url"
+              type="text"
+              value={settings.apiUrl}
+              onChange={(e) => setSettings({ ...settings, apiUrl: e.target.value })}
+              style={styles.input}
+              placeholder="https://api.openai.com/v1"
+              data-testid="api-url-input"
+            />
+          </div>
 
-              <div style={styles.field}>
-                <label style={styles.label} htmlFor="model">Model</label>
-                <input
-                  id="model"
-                  type="text"
-                  value={settings.model}
-                  onChange={(e) => setSettings({ ...settings, model: e.target.value })}
-                  style={styles.input}
-                  placeholder="gpt-4o-mini"
-                  data-testid="model-input"
-                />
-              </div>
+          <div style={styles.field}>
+            <label style={styles.label} htmlFor="model">Model</label>
+            <input
+              id="model"
+              type="text"
+              value={settings.model}
+              onChange={(e) => setSettings({ ...settings, model: e.target.value })}
+              style={styles.input}
+              placeholder="gpt-4o-mini"
+              data-testid="model-input"
+            />
+          </div>
 
-              <div style={styles.field}>
-                <label style={styles.label} htmlFor="api-key">API Key</label>
-                <div style={styles.apiKeyContainer}>
-                  <input
-                    id="api-key"
-                    type="password"
-                    value={apiKey}
-                    onChange={(e) => {
-                      setApiKey(e.target.value);
-                      setApiKeyMasked(e.target.value ? '*'.repeat(Math.min(e.target.value.length, 12)) : '');
-                    }}
-                    style={styles.input}
-                    placeholder="Enter API key"
-                    data-testid="api-key-input"
-                  />
-                  {apiKeyMasked && (
-                    <button
-                      style={styles.clearButton}
-                      onClick={handleClearApiKey}
-                      data-testid="clear-api-key-button"
-                      type="button"
-                    >
-                      Clear
-                    </button>
-                  )}
-                </div>
-                {apiKeyMasked && <div style={styles.maskedKey}>Current: {apiKeyMasked}</div>}
-              </div>
-
-              <div style={styles.buttonRow}>
+          <div style={styles.field}>
+            <label style={styles.label} htmlFor="api-key">API Key</label>
+            <div style={styles.apiKeyContainer}>
+              <input
+                id="api-key"
+                type="password"
+                value={apiKey}
+                onChange={(e) => {
+                  setApiKey(e.target.value);
+                  setApiKeyMasked(e.target.value ? '*'.repeat(Math.min(e.target.value.length, 12)) : '');
+                }}
+                style={styles.input}
+                placeholder="Enter API key"
+                data-testid="api-key-input"
+              />
+              {apiKeyMasked && (
                 <button
-                  style={styles.testButton}
-                  onClick={testConnection}
-                  disabled={isTestingConnection || !apiKey}
-                  data-testid="test-connection-button"
+                  style={styles.clearButton}
+                  onClick={handleClearApiKey}
+                  data-testid="clear-api-key-button"
                   type="button"
                 >
-                  {isTestingConnection ? 'Testing...' : 'Test Connection'}
+                  Clear
                 </button>
-              </div>
-
-              {connectionTestResult === 'success' && (
-                <div style={styles.successMessage} data-testid="connection-success">Connection successful!</div>
-              )}
-              {connectionTestResult === 'error' && (
-                <div style={styles.errorMessage} data-testid="connection-error">{error || 'Connection failed'}</div>
               )}
             </div>
-          )}
+            {apiKeyMasked && <div style={styles.maskedKey}>Current: {apiKeyMasked}</div>}
+          </div>
 
-          {activeTab === 'keybindings' && (
-            <div style={styles.tabContent} data-testid="keybindings-content">
-              <div style={styles.keybindingList}>
-                {KEYBINDINGS.map((binding) => (
-                  <div key={binding.key} style={styles.keybindingItem} data-testid={`keybinding-${binding.key.toLowerCase().replace(/\s/g, '-')}`}>
-                    <kbd style={styles.key}>{binding.key}</kbd>
-                    <span style={styles.keyDescription}>{binding.description}</span>
-                  </div>
-                ))}
+          <div style={styles.buttonRow}>
+            <button
+              style={styles.testButton}
+              onClick={testConnection}
+              disabled={isTestingConnection || !apiKey}
+              data-testid="test-connection-button"
+              type="button"
+            >
+              {isTestingConnection ? 'Testing...' : 'Test Connection'}
+            </button>
+          </div>
+
+          {connectionTestResult === 'success' && (
+            <div style={styles.successMessage} data-testid="connection-success">Connection successful!</div>
+          )}
+          {connectionTestResult === 'error' && (
+            <div style={styles.errorMessage} data-testid="connection-error">{error || 'Connection failed'}</div>
+          )}
+        </section>
+
+        {/* ====== Keybindings Section ====== */}
+        <section style={styles.section} data-testid="settings-section-keybindings">
+          <div style={styles.sectionLabel}>Keybindings</div>
+
+          <div
+            style={styles.toggleRow}
+            data-testid="global-shortcuts-toggle-row"
+          >
+            <div style={styles.toggleRowText}>
+              <div style={styles.toggleRowTitle}>Enable global shortcuts</div>
+              <div style={styles.toggleRowHint}>
+                {mac ? 'Control + Command + key works anywhere.' : 'Ctrl + Alt + key works anywhere.'}
               </div>
             </div>
-          )}
+            <button
+              type="button"
+              role="switch"
+              aria-pressed={globalShortcutsEnabled}
+              aria-label="Toggle global shortcuts"
+              style={styles.switchButton}
+              onClick={handleToggleGlobalShortcuts}
+              data-testid="global-shortcuts-toggle"
+            >
+              {globalShortcutsEnabled ? (
+                <ToggleRight weight="fill" size={24} color="var(--accent)" />
+              ) : (
+                <ToggleLeft weight="regular" size={24} color="var(--text-muted)" />
+              )}
+            </button>
+          </div>
 
-          {activeTab === 'display' && (
-            <div style={styles.tabContent} data-testid="display-content">
-              <div style={styles.field}>
-                <label style={styles.label} htmlFor="subtitle-mode">Default Subtitle Mode</label>
-                <select
-                  id="subtitle-mode"
-                  value={settings.subtitleMode}
-                  onChange={(e) => setSettings({ ...settings, subtitleMode: e.target.value as SubtitleMode })}
-                  style={styles.select}
-                  data-testid="subtitle-mode-select"
-                >
-                  <option value="word-segmented">Word Segmented</option>
-                  <option value="word-segmented-translation">Word Segmented + Translation</option>
-                  <option value="plain">Plain Text</option>
-                  <option value="plain-translation">Plain Text + Translation</option>
-                </select>
-              </div>
-
-              <div style={styles.field}>
-                <label style={styles.label} htmlFor="playback-speed">Default Playback Speed</label>
-                <select
-                  id="playback-speed"
-                  value={settings.playbackSpeed}
-                  onChange={(e) => setSettings({ ...settings, playbackSpeed: parseFloat(e.target.value) as PlaybackSpeed })}
-                  style={styles.select}
-                  data-testid="playback-speed-select"
-                >
-                  <option value="0.5">0.5x</option>
-                  <option value="0.75">0.75x</option>
-                  <option value="1">1.0x</option>
-                  <option value="1.25">1.25x</option>
-                  <option value="1.5">1.5x</option>
-                </select>
-              </div>
-
-              <div style={styles.field}>
-                <label style={styles.checkboxLabel}>
-                  <input
-                    type="checkbox"
-                    checked={settings.osdEnabled}
-                    onChange={(e) => setSettings({ ...settings, osdEnabled: e.target.checked })}
-                    style={styles.checkbox}
-                    data-testid="osd-toggle"
-                  />
-                  Enable On-Screen Display (OSD)
-                </label>
-              </div>
+          <div style={styles.keybindingList} data-testid="keybindings-list">
+            <div style={styles.keybindingHeaderRow}>
+              <span style={styles.keybindingHeaderCell}>In window</span>
+              <span style={styles.keybindingHeaderCell}>Global</span>
+              <span style={styles.keybindingHeaderDescription}>Action</span>
             </div>
-          )}
-        </div>
+            {KEYBINDINGS.map((binding) => (
+              <div
+                key={binding.description}
+                style={styles.keybindingItem}
+                data-testid={`keybinding-${binding.inWindow.toLowerCase().replace(/\s/g, '-')}`}
+              >
+                <kbd style={styles.key} data-testid={`keybinding-in-${binding.description}`}>
+                  {binding.inWindow}
+                </kbd>
+                <kbd
+                  style={styles.keyGlobal}
+                  data-testid={`keybinding-global-${binding.description}`}
+                >
+                  {formatGlobalBinding(binding.globalKey, mac)}
+                </kbd>
+                <span style={styles.keyDescription}>{binding.description}</span>
+              </div>
+            ))}
+          </div>
+        </section>
 
-        {error && activeTab !== 'llm' && (
+        {/* ====== Display Section ====== */}
+        <section style={styles.section} data-testid="settings-section-display">
+          <div style={styles.sectionLabel}>Display</div>
+
+          <div style={styles.field}>
+            <label style={styles.label} htmlFor="subtitle-mode">Default Subtitle Mode</label>
+            <select
+              id="subtitle-mode"
+              value={settings.subtitleMode}
+              onChange={(e) => setSettings({ ...settings, subtitleMode: e.target.value as SubtitleMode })}
+              style={styles.select}
+              data-testid="subtitle-mode-select"
+            >
+              <option value="word-segmented">Word Segmented</option>
+              <option value="word-segmented-translation">Word Segmented + Translation</option>
+              <option value="plain">Plain Text</option>
+              <option value="plain-translation">Plain Text + Translation</option>
+            </select>
+          </div>
+
+          <div style={styles.field}>
+            <label style={styles.label} htmlFor="playback-speed">Default Playback Speed</label>
+            <select
+              id="playback-speed"
+              value={settings.playbackSpeed}
+              onChange={(e) => setSettings({ ...settings, playbackSpeed: parseFloat(e.target.value) as PlaybackSpeed })}
+              style={styles.select}
+              data-testid="playback-speed-select"
+            >
+              <option value="0.5">0.5x</option>
+              <option value="0.75">0.75x</option>
+              <option value="1">1.0x</option>
+              <option value="1.25">1.25x</option>
+              <option value="1.5">1.5x</option>
+            </select>
+          </div>
+
+          <div style={styles.field}>
+            <label style={styles.checkboxLabel}>
+              <input
+                type="checkbox"
+                checked={settings.osdEnabled}
+                onChange={(e) => setSettings({ ...settings, osdEnabled: e.target.checked })}
+                style={styles.checkbox}
+                data-testid="osd-toggle"
+              />
+              Enable On-Screen Display (OSD)
+            </label>
+          </div>
+        </section>
+
+        {error && (
           <div style={styles.errorMessage} data-testid="settings-error">{error}</div>
         )}
+      </div>
 
-        <div style={styles.footer}>
-          <button style={styles.cancelButton} onClick={onClose} data-testid="cancel-button" type="button">
-            Cancel
-          </button>
-          <button style={styles.saveButton} onClick={handleSave} disabled={isSaving} data-testid="save-button" type="button">
-            {isSaving ? 'Saving...' : 'Save'}
-          </button>
-        </div>
+      <div style={styles.footer}>
+        <button style={styles.cancelButton} onClick={onBack} data-testid="cancel-button" type="button">
+          Cancel
+        </button>
+        <button style={styles.saveButton} onClick={handleSave} disabled={isSaving} data-testid="save-button" type="button">
+          {isSaving ? 'Saving...' : 'Save'}
+        </button>
       </div>
     </div>
   );
 }
 
 const styles: Record<string, React.CSSProperties> = {
-  overlay: {
-    position: 'fixed',
-    top: 0,
-    right: 0,
-    bottom: 0,
-    left: 0,
-    backgroundColor: 'var(--overlay)',
-    display: 'flex',
-    alignItems: 'center',
-    justifyContent: 'flex-end',
-    zIndex: 200,
-  },
-  panel: {
-    width: '480px',
-    maxWidth: '100%',
+  root: {
+    width: '100%',
     height: '100%',
-    backgroundColor: 'var(--bg-primary)',
-    backdropFilter: 'var(--blur-md)',
-    WebkitBackdropFilter: 'var(--blur-md)',
-    borderRadius: '16px 0 0 16px',
-    boxShadow: 'var(--shadow-card)',
-    border: '1px solid var(--border)',
     display: 'flex',
     flexDirection: 'column',
+    background: 'transparent',
+    color: 'var(--text-primary)',
     overflow: 'hidden',
   },
   header: {
+    height: 'var(--chrome-title-bar-height)',
     display: 'flex',
     alignItems: 'center',
     justifyContent: 'space-between',
-    padding: '20px 24px',
+    padding: '0 var(--space-4)',
     borderBottom: '1px solid var(--border)',
+    flexShrink: 0,
+  },
+  headerLeft: {
+    display: 'flex',
+    alignItems: 'center',
+    gap: 'var(--space-2)',
+  },
+  iconButton: {
+    width: '28px',
+    height: '28px',
+    display: 'inline-flex',
+    alignItems: 'center',
+    justifyContent: 'center',
+    padding: 0,
+    background: 'transparent',
+    border: 'none',
+    borderRadius: 'var(--radius-xs)',
+    color: 'var(--text-primary)',
+    cursor: 'pointer',
+    transition: 'background-color var(--motion-fast)',
   },
   title: {
     color: 'var(--text-primary)',
-    fontSize: '20px',
+    fontSize: 'var(--font-size-md)',
     fontWeight: 600,
-    margin: 0,
   },
-  closeButton: {
-    width: '32px',
-    height: '32px',
-    borderRadius: '50%',
-    border: 'none',
-    backgroundColor: 'var(--border)',
-    color: 'var(--text-secondary)',
-    fontSize: '16px',
-    cursor: 'pointer',
-    display: 'flex',
-    alignItems: 'center',
-    justifyContent: 'center',
-    transition: 'background-color 200ms ease',
-  },
-  tabs: {
-    display: 'flex',
-    padding: '0 24px',
-    borderBottom: '1px solid var(--border)',
-  },
-  tab: {
-    padding: '12px 16px',
-    backgroundColor: 'transparent',
-    border: 'none',
-    color: 'var(--text-secondary)',
-    fontSize: '14px',
-    fontWeight: 500,
-    cursor: 'pointer',
-    borderBottom: '2px solid transparent',
-    transition: 'all 200ms ease',
-    marginBottom: '-1px',
-  },
-  tabActive: {
-    color: 'var(--accent)',
-    borderBottomColor: 'var(--accent)',
-  },
-  content: {
+  scroll: {
     flex: 1,
-    overflow: 'auto',
-    padding: '24px',
-  },
-  tabContent: {
+    overflowY: 'auto',
+    padding: 'var(--space-3) var(--space-4)',
     display: 'flex',
     flexDirection: 'column',
-    gap: '20px',
+    gap: 'var(--space-4)',
+  },
+  section: {
+    display: 'flex',
+    flexDirection: 'column',
+    gap: 'var(--space-3)',
+    paddingBottom: 'var(--space-3)',
+    borderBottom: '1px solid var(--border)',
+  },
+  sectionLabel: {
+    fontSize: 'var(--font-size-sm)',
+    fontWeight: 600,
+    color: 'var(--text-muted)',
+    textTransform: 'uppercase',
+    letterSpacing: '0.04em',
   },
   field: {
     display: 'flex',
     flexDirection: 'column',
-    gap: '8px',
+    gap: 'var(--space-1)',
   },
   label: {
     color: 'var(--text-secondary)',
-    fontSize: '14px',
+    fontSize: 'var(--font-size-sm)',
     fontWeight: 500,
   },
   input: {
-    padding: '10px 12px',
-    borderRadius: '8px',
+    padding: '8px 10px',
+    borderRadius: 'var(--radius-sm)',
     border: '1px solid var(--border)',
     backgroundColor: 'var(--input-bg)',
     color: 'var(--text-primary)',
-    fontSize: '14px',
+    fontSize: 'var(--font-size-sm)',
     outline: 'none',
-    transition: 'border-color 200ms ease',
+    transition: 'border-color var(--motion-fast)',
+    width: '100%',
+    boxSizing: 'border-box',
   },
   select: {
-    padding: '10px 12px',
-    borderRadius: '8px',
+    padding: '8px 10px',
+    borderRadius: 'var(--radius-sm)',
     border: '1px solid var(--border)',
     backgroundColor: 'var(--input-bg)',
     color: 'var(--text-primary)',
-    fontSize: '14px',
+    fontSize: 'var(--font-size-sm)',
     outline: 'none',
     cursor: 'pointer',
+    width: '100%',
+    boxSizing: 'border-box',
   },
   apiKeyContainer: {
     display: 'flex',
-    gap: '8px',
+    gap: 'var(--space-2)',
     alignItems: 'center',
   },
   clearButton: {
-    padding: '8px 12px',
-    borderRadius: '6px',
+    padding: '6px 10px',
+    borderRadius: 'var(--radius-xs)',
     border: '1px solid var(--border)',
     backgroundColor: 'transparent',
     color: 'var(--text-secondary)',
-    fontSize: '12px',
+    fontSize: 'var(--font-size-xs)',
     cursor: 'pointer',
     whiteSpace: 'nowrap',
   },
   maskedKey: {
     color: 'var(--accent)',
-    fontSize: '12px',
-    marginTop: '4px',
+    fontSize: 'var(--font-size-xs)',
+    fontFamily: 'var(--font-mono)',
+    marginTop: '2px',
   },
   buttonRow: {
     display: 'flex',
-    gap: '12px',
+    gap: 'var(--space-2)',
   },
   testButton: {
-    padding: '10px 20px',
-    borderRadius: '8px',
-    border: 'none',
-    backgroundColor: 'rgba(108, 99, 255, 0.2)',
-    color: 'var(--accent)',
-    fontSize: '14px',
+    padding: '8px 16px',
+    borderRadius: 'var(--radius-sm)',
+    border: '1px solid var(--border)',
+    backgroundColor: 'var(--input-bg)',
+    color: 'var(--text-primary)',
+    fontSize: 'var(--font-size-sm)',
     fontWeight: 500,
     cursor: 'pointer',
-    transition: 'background-color 200ms ease',
+    transition: 'background-color var(--motion-fast)',
   },
   successMessage: {
     color: 'var(--success)',
-    fontSize: '14px',
-    padding: '8px 12px',
-    backgroundColor: 'rgba(74, 222, 128, 0.1)',
-    borderRadius: '6px',
+    fontSize: 'var(--font-size-sm)',
+    padding: '6px 10px',
+    borderRadius: 'var(--radius-xs)',
+    border: '1px solid var(--border)',
   },
   errorMessage: {
     color: 'var(--error)',
-    fontSize: '14px',
-    padding: '8px 12px',
-    backgroundColor: 'rgba(248, 113, 113, 0.1)',
-    borderRadius: '6px',
+    fontSize: 'var(--font-size-sm)',
+    padding: '6px 10px',
+    borderRadius: 'var(--radius-xs)',
+    border: '1px solid var(--border)',
+  },
+  toggleRow: {
+    display: 'flex',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    gap: 'var(--space-3)',
+    padding: 'var(--space-2) 0',
+  },
+  toggleRowText: {
+    display: 'flex',
+    flexDirection: 'column',
+    gap: '2px',
+    minWidth: 0,
+    flex: 1,
+  },
+  toggleRowTitle: {
+    fontSize: 'var(--font-size-md)',
+    color: 'var(--text-primary)',
+    fontWeight: 500,
+  },
+  toggleRowHint: {
+    fontSize: 'var(--font-size-xs)',
+    color: 'var(--text-muted)',
+  },
+  switchButton: {
+    display: 'inline-flex',
+    alignItems: 'center',
+    justifyContent: 'center',
+    padding: 0,
+    background: 'transparent',
+    border: 'none',
+    cursor: 'pointer',
+    color: 'var(--accent)',
   },
   keybindingList: {
     display: 'flex',
     flexDirection: 'column',
-    gap: '12px',
   },
-  keybindingItem: {
-    display: 'flex',
+  keybindingHeaderRow: {
+    display: 'grid',
+    gridTemplateColumns: '64px 84px 1fr',
+    gap: 'var(--space-2)',
     alignItems: 'center',
-    gap: '16px',
-    padding: '8px 12px',
-    backgroundColor: 'var(--input-bg)',
-    borderRadius: '8px',
+    padding: 'var(--space-1) 0',
+    fontSize: 'var(--font-size-xs)',
+    color: 'var(--text-muted)',
+    textTransform: 'uppercase',
+    letterSpacing: '0.04em',
+    fontWeight: 600,
+    borderBottom: '1px solid var(--border)',
+  },
+  keybindingHeaderCell: {},
+  keybindingHeaderDescription: {},
+  keybindingItem: {
+    display: 'grid',
+    gridTemplateColumns: '64px 84px 1fr',
+    gap: 'var(--space-2)',
+    alignItems: 'center',
+    padding: 'var(--space-2) 0',
+    borderBottom: '1px solid var(--border)',
   },
   key: {
-    padding: '6px 12px',
-    backgroundColor: 'rgba(108, 99, 255, 0.2)',
-    color: 'var(--accent)',
-    borderRadius: '6px',
-    fontSize: '13px',
-    fontWeight: 600,
-    minWidth: '60px',
-    textAlign: 'center',
-    fontFamily: 'monospace',
+    display: 'inline-flex',
+    alignItems: 'center',
+    justifyContent: 'center',
+    padding: '2px 6px',
+    borderRadius: 'var(--radius-xs)',
+    border: '1px solid var(--border)',
+    color: 'var(--text-primary)',
+    fontSize: 'var(--font-size-xs)',
+    fontFamily: 'var(--font-mono)',
+    fontWeight: 500,
+    whiteSpace: 'nowrap',
+    overflow: 'hidden',
+    textOverflow: 'ellipsis',
+  },
+  keyGlobal: {
+    display: 'inline-flex',
+    alignItems: 'center',
+    justifyContent: 'center',
+    padding: '2px 6px',
+    borderRadius: 'var(--radius-xs)',
+    border: '1px solid var(--border)',
+    color: 'var(--text-secondary)',
+    fontSize: 'var(--font-size-xs)',
+    fontFamily: 'var(--font-mono)',
+    fontWeight: 500,
+    whiteSpace: 'nowrap',
+    overflow: 'hidden',
+    textOverflow: 'ellipsis',
   },
   keyDescription: {
     color: 'var(--text-primary)',
-    fontSize: '14px',
+    fontSize: 'var(--font-size-sm)',
   },
   checkboxLabel: {
     display: 'flex',
     alignItems: 'center',
-    gap: '10px',
+    gap: 'var(--space-2)',
     color: 'var(--text-primary)',
-    fontSize: '14px',
+    fontSize: 'var(--font-size-sm)',
     cursor: 'pointer',
   },
   checkbox: {
-    width: '18px',
-    height: '18px',
+    width: '16px',
+    height: '16px',
     cursor: 'pointer',
   },
   footer: {
     display: 'flex',
     justifyContent: 'flex-end',
-    gap: '12px',
-    padding: '20px 24px',
+    gap: 'var(--space-2)',
+    padding: 'var(--space-3) var(--space-4)',
     borderTop: '1px solid var(--border)',
+    flexShrink: 0,
   },
   cancelButton: {
-    padding: '10px 20px',
-    borderRadius: '8px',
+    padding: '8px 14px',
+    borderRadius: 'var(--radius-sm)',
     border: '1px solid var(--border)',
     backgroundColor: 'transparent',
     color: 'var(--text-secondary)',
-    fontSize: '14px',
+    fontSize: 'var(--font-size-sm)',
     fontWeight: 500,
     cursor: 'pointer',
-    transition: 'all 200ms ease',
+    transition: 'border-color var(--motion-fast)',
   },
   saveButton: {
-    padding: '10px 24px',
-    borderRadius: '8px',
-    border: 'none',
-    backgroundColor: 'var(--accent)',
-    color: 'white',
-    fontSize: '14px',
+    padding: '8px 16px',
+    borderRadius: 'var(--radius-sm)',
+    border: '1px solid var(--border)',
+    backgroundColor: 'var(--input-bg)',
+    color: 'var(--text-primary)',
+    fontSize: 'var(--font-size-sm)',
     fontWeight: 500,
     cursor: 'pointer',
-    transition: 'background-color 200ms ease',
+    transition: 'background-color var(--motion-fast)',
   },
 };
 

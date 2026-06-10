@@ -7,13 +7,17 @@ import {
   ArrowsOut,
   Play,
 } from '@phosphor-icons/react';
-import { motion, useReducedMotion, type Transition } from 'motion/react';
+import { AnimatePresence, motion, useReducedMotion, type Transition } from 'motion/react';
 import { NowPlayingStrip, type StripSurface } from './NowPlayingStrip';
+import { SettingsPanel } from './SettingsPanel';
+import { Onboarding } from './Onboarding';
 import type { VideoInfo } from '../hooks/useProgress';
 import type { ABLoopStatus } from '../hooks/useABLoop';
 import type { PlaybackRate } from '../lib/player/video';
 
 const COLLAPSE_SETTING_KEY = 'popover_now_playing_collapsed';
+
+export type PopoverSubscreen = 'library' | 'settings';
 
 export type PopoverSurface = StripSurface;
 
@@ -27,7 +31,6 @@ export interface PopoverProps {
   onImportVideo: () => void;
   onVideoSelect: (video: VideoInfo) => void;
   onLaunchSurface: (target: PopoverSurface) => void;
-  onOpenSettings: () => void;
   onPlayPause: () => void;
   onPrevSub: () => void;
   onNextSub: () => void;
@@ -37,19 +40,23 @@ export interface PopoverProps {
   onABLoopAdvance: () => void;
   playbackRate: PlaybackRate;
   onCycleSpeed: () => void;
+  /** Controlled subscreen. Parent may force settings open (e.g. tray menu). */
+  subscreen?: PopoverSubscreen;
+  /** Called whenever the user navigates between library and settings. */
+  onSubscreenChange?: (next: PopoverSubscreen) => void;
 }
 
 /**
  * Popover is the primary control surface of JoJo Listen.
  * 360 × 480 floating window, anchored under the menubar / above the tray icon.
  *
- * Renders three logical states:
- * - Idle (no video): header + action row + library
- * - Playing, expanded: header + NowPlayingStrip + action row + library
- * - Playing, collapsed: header + 20px hint line + action row + library
+ * Renders two top-level screens:
+ * - library (header + optional now-playing + action row + library list)
+ * - settings (sub-screen with its own header)
  *
- * Collapse state is persisted in the SQLite `settings` table under
- * `popover_now_playing_collapsed`.
+ * Collapse state for the now-playing strip is persisted in the SQLite
+ * `settings` table under `popover_now_playing_collapsed`. First-launch
+ * onboarding state (`onboarding_shown`) is also stored in the same table.
  */
 export function Popover({
   currentVideo,
@@ -61,7 +68,6 @@ export function Popover({
   onImportVideo,
   onVideoSelect,
   onLaunchSurface,
-  onOpenSettings,
   onPlayPause,
   onPrevSub,
   onNextSub,
@@ -71,9 +77,21 @@ export function Popover({
   onABLoopAdvance,
   playbackRate,
   onCycleSpeed,
+  subscreen: subscreenProp,
+  onSubscreenChange,
 }: PopoverProps) {
   const prefersReducedMotion = useReducedMotion();
   const [collapsed, setCollapsed] = useState(false);
+  const [internalSubscreen, setInternalSubscreen] = useState<PopoverSubscreen>('library');
+  const subscreen = subscreenProp ?? internalSubscreen;
+  const [onboardingActive, setOnboardingActive] = useState(false);
+
+  const setSubscreen = (next: PopoverSubscreen) => {
+    if (subscreenProp === undefined) {
+      setInternalSubscreen(next);
+    }
+    onSubscreenChange?.(next);
+  };
 
   useEffect(() => {
     let cancelled = false;
@@ -91,6 +109,22 @@ export function Popover({
     };
   }, []);
 
+  useEffect(() => {
+    let cancelled = false;
+    invoke<boolean>('is_first_launch')
+      .then((isFirst) => {
+        if (!cancelled && isFirst) {
+          setOnboardingActive(true);
+        }
+      })
+      .catch((err) => {
+        console.error('[Popover] failed to read first-launch state:', err);
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, []);
+
   const handleToggleCollapse = () => {
     const next = !collapsed;
     setCollapsed(next);
@@ -99,6 +133,13 @@ export function Popover({
       value: next ? 'true' : 'false',
     }).catch((err) => {
       console.error('[Popover] failed to persist collapse setting:', err);
+    });
+  };
+
+  const handleDismissOnboarding = () => {
+    setOnboardingActive(false);
+    invoke('mark_onboarding_shown').catch((err) => {
+      console.error('[Popover] failed to mark onboarding shown:', err);
     });
   };
 
@@ -116,6 +157,10 @@ export function Popover({
   const animate = prefersReducedMotion ? { opacity: 1 } : { opacity: 1, scale: 1 };
   const exit = prefersReducedMotion ? { opacity: 0 } : { opacity: 0, scale: 0.97 };
 
+  const crossfadeTransition: Transition = prefersReducedMotion
+    ? { duration: 0 }
+    : { duration: 0.18, ease: 'easeOut' };
+
   const showStrip = currentVideo !== null && !collapsed;
   const showCollapsedHint = currentVideo !== null && collapsed;
 
@@ -132,134 +177,162 @@ export function Popover({
       <PopoverNotch />
 
       <div style={styles.surface}>
-        <header style={styles.header} data-testid="popover-header">
-          <span style={styles.title}>JoJo Listen</span>
-          <div style={styles.headerActions}>
-            <button
-              type="button"
-              style={styles.iconButton}
-              onClick={handleToggleCollapse}
-              aria-label={collapsed ? 'Expand now playing' : 'Collapse now playing'}
-              data-testid="popover-collapse-toggle"
+        <AnimatePresence mode="wait" initial={false}>
+          {subscreen === 'library' ? (
+            <motion.div
+              key="library"
+              style={styles.screen}
+              initial={{ opacity: 0 }}
+              animate={{ opacity: 1 }}
+              exit={{ opacity: 0 }}
+              transition={crossfadeTransition}
+              data-testid="popover-library-screen"
             >
-              {collapsed ? (
-                <ArrowsOut weight="regular" size={16} />
-              ) : (
-                <ArrowsIn weight="regular" size={16} />
-              )}
-            </button>
-            <button
-              type="button"
-              style={styles.iconButton}
-              onClick={onOpenSettings}
-              aria-label="Open settings"
-              data-testid="popover-settings-button"
-            >
-              <GearSix weight="regular" size={16} />
-            </button>
-          </div>
-        </header>
+              {onboardingActive && <Onboarding onDismiss={handleDismissOnboarding} />}
 
-        {showStrip && (
-          <NowPlayingStrip
-            videoTitle={currentVideo?.fileName ?? ''}
-            currentTime={currentTime}
-            duration={duration}
-            isPlaying={isPlaying}
-            onPlayPause={onPlayPause}
-            onPrevSub={onPrevSub}
-            onNextSub={onNextSub}
-            abLoopStatus={abLoopStatus}
-            abLoopATime={abLoopATime}
-            abLoopBTime={abLoopBTime}
-            onABLoopAdvance={onABLoopAdvance}
-            playbackRate={playbackRate}
-            onCycleSpeed={onCycleSpeed}
-            surface={surface}
-            onSwitchSurface={onLaunchSurface}
-          />
-        )}
-
-        {showCollapsedHint && currentVideo && (
-          <div style={styles.collapsedHint} data-testid="popover-collapsed-hint">
-            <Play weight="fill" size={12} color="var(--text-muted)" />
-            <span style={styles.collapsedHintText}>
-              {currentVideo.fileName} · {surface === 'mini' ? 'Mini' : 'Subtitle bar'} ·{' '}
-              <span style={styles.collapsedHintNumber}>{playbackRate}x</span>
-            </span>
-          </div>
-        )}
-
-        <div style={styles.actionRow}>
-          <button
-            type="button"
-            style={styles.primaryButton}
-            onClick={onImportVideo}
-            data-testid="popover-import-button"
-          >
-            <FolderOpen weight="regular" size={16} />
-            <span>Import video</span>
-          </button>
-          <div style={styles.actionRowSecondary}>
-            <button
-              type="button"
-              style={{
-                ...styles.secondaryPill,
-                ...(currentVideo ? {} : styles.secondaryPillDisabled),
-              }}
-              onClick={() => onLaunchSurface('mini')}
-              disabled={!currentVideo}
-              data-testid="popover-launch-mini"
-            >
-              Mini
-            </button>
-            <button
-              type="button"
-              style={{
-                ...styles.secondaryPill,
-                ...(currentVideo ? {} : styles.secondaryPillDisabled),
-              }}
-              onClick={() => onLaunchSurface('subtitle-bar')}
-              disabled={!currentVideo}
-              data-testid="popover-launch-bar"
-            >
-              Subtitle bar
-            </button>
-          </div>
-        </div>
-
-        <div style={styles.librarySection} data-testid="popover-library">
-          <div style={styles.libraryLabel}>Library</div>
-          {videoList.length === 0 ? (
-            <div style={styles.emptyState} data-testid="popover-empty-state">
-              No videos yet. Import to start.
-            </div>
-          ) : (
-            <ul style={styles.libraryList}>
-              {videoList.map((video, index) => (
-                <li
-                  key={video.id}
-                  style={{
-                    ...styles.libraryRow,
-                    ...(index > 0 ? styles.libraryRowDivided : {}),
-                  }}
-                >
+              <header style={styles.header} data-testid="popover-header">
+                <span style={styles.title}>JoJo Listen</span>
+                <div style={styles.headerActions}>
                   <button
                     type="button"
-                    style={styles.libraryRowButton}
-                    onClick={() => onVideoSelect(video)}
-                    data-testid={`popover-library-row-${video.id}`}
+                    style={styles.iconButton}
+                    onClick={handleToggleCollapse}
+                    aria-label={collapsed ? 'Expand now playing' : 'Collapse now playing'}
+                    data-testid="popover-collapse-toggle"
                   >
-                    <span style={styles.libraryRowName}>{video.fileName}</span>
-                    <span style={styles.libraryRowMeta}>
-                      {video.watchCount} · {video.progressPercent}%
-                    </span>
+                    {collapsed ? (
+                      <ArrowsOut weight="regular" size={16} />
+                    ) : (
+                      <ArrowsIn weight="regular" size={16} />
+                    )}
                   </button>
-                </li>
-              ))}
-            </ul>
+                  <button
+                    type="button"
+                    style={styles.iconButton}
+                    onClick={() => setSubscreen('settings')}
+                    aria-label="Open settings"
+                    data-testid="popover-settings-button"
+                  >
+                    <GearSix weight="regular" size={16} />
+                  </button>
+                </div>
+              </header>
+
+              {showStrip && (
+                <NowPlayingStrip
+                  videoTitle={currentVideo?.fileName ?? ''}
+                  currentTime={currentTime}
+                  duration={duration}
+                  isPlaying={isPlaying}
+                  onPlayPause={onPlayPause}
+                  onPrevSub={onPrevSub}
+                  onNextSub={onNextSub}
+                  abLoopStatus={abLoopStatus}
+                  abLoopATime={abLoopATime}
+                  abLoopBTime={abLoopBTime}
+                  onABLoopAdvance={onABLoopAdvance}
+                  playbackRate={playbackRate}
+                  onCycleSpeed={onCycleSpeed}
+                  surface={surface}
+                  onSwitchSurface={onLaunchSurface}
+                />
+              )}
+
+              {showCollapsedHint && currentVideo && (
+                <div style={styles.collapsedHint} data-testid="popover-collapsed-hint">
+                  <Play weight="fill" size={12} color="var(--text-muted)" />
+                  <span style={styles.collapsedHintText}>
+                    {currentVideo.fileName} · {surface === 'mini' ? 'Mini' : 'Subtitle bar'} ·{' '}
+                    <span style={styles.collapsedHintNumber}>{playbackRate}x</span>
+                  </span>
+                </div>
+              )}
+
+              <div style={styles.actionRow}>
+                <button
+                  type="button"
+                  style={styles.primaryButton}
+                  onClick={onImportVideo}
+                  data-testid="popover-import-button"
+                >
+                  <FolderOpen weight="regular" size={16} />
+                  <span>Import video</span>
+                </button>
+                <div style={styles.actionRowSecondary}>
+                  <button
+                    type="button"
+                    style={{
+                      ...styles.secondaryPill,
+                      ...(currentVideo ? {} : styles.secondaryPillDisabled),
+                    }}
+                    onClick={() => onLaunchSurface('mini')}
+                    disabled={!currentVideo}
+                    data-testid="popover-launch-mini"
+                  >
+                    Mini
+                  </button>
+                  <button
+                    type="button"
+                    style={{
+                      ...styles.secondaryPill,
+                      ...(currentVideo ? {} : styles.secondaryPillDisabled),
+                    }}
+                    onClick={() => onLaunchSurface('subtitle-bar')}
+                    disabled={!currentVideo}
+                    data-testid="popover-launch-bar"
+                  >
+                    Subtitle bar
+                  </button>
+                </div>
+              </div>
+
+              <div style={styles.librarySection} data-testid="popover-library">
+                <div style={styles.libraryLabel}>Library</div>
+                {videoList.length === 0 ? (
+                  <div style={styles.emptyState} data-testid="popover-empty-state">
+                    No videos yet. Import to start.
+                  </div>
+                ) : (
+                  <ul style={styles.libraryList}>
+                    {videoList.map((video, index) => (
+                      <li
+                        key={video.id}
+                        style={{
+                          ...styles.libraryRow,
+                          ...(index > 0 ? styles.libraryRowDivided : {}),
+                        }}
+                      >
+                        <button
+                          type="button"
+                          style={styles.libraryRowButton}
+                          onClick={() => onVideoSelect(video)}
+                          data-testid={`popover-library-row-${video.id}`}
+                        >
+                          <span style={styles.libraryRowName}>{video.fileName}</span>
+                          <span style={styles.libraryRowMeta}>
+                            {video.watchCount} · {video.progressPercent}%
+                          </span>
+                        </button>
+                      </li>
+                    ))}
+                  </ul>
+                )}
+              </div>
+            </motion.div>
+          ) : (
+            <motion.div
+              key="settings"
+              style={styles.screen}
+              initial={{ opacity: 0 }}
+              animate={{ opacity: 1 }}
+              exit={{ opacity: 0 }}
+              transition={crossfadeTransition}
+              data-testid="popover-settings-screen"
+            >
+              <SettingsPanel onBack={() => setSubscreen('library')} />
+            </motion.div>
           )}
-        </div>
+        </AnimatePresence>
       </div>
 
       <style>{popoverGlobalStyles}</style>
@@ -325,6 +398,14 @@ const styles = {
     borderRadius: 'var(--radius-lg)',
     boxShadow: 'var(--shadow-popover)',
     overflow: 'hidden',
+    position: 'relative',
+  },
+  screen: {
+    width: '100%',
+    height: '100%',
+    display: 'flex',
+    flexDirection: 'column',
+    minHeight: 0,
   },
   header: {
     height: 'var(--chrome-title-bar-height)',

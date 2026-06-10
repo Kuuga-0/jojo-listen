@@ -2,7 +2,7 @@ import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import { render, screen, fireEvent, waitFor } from '@testing-library/react';
 import { SettingsPanel } from '../SettingsPanel';
 
-const mockInvoke = vi.fn().mockResolvedValue(null);
+const mockInvoke = vi.fn();
 const mockGetItem = vi.fn().mockResolvedValue(null);
 const mockSaveItem = vi.fn().mockResolvedValue(undefined);
 const mockRemoveItem = vi.fn().mockResolvedValue(undefined);
@@ -17,10 +17,18 @@ vi.mock('tauri-plugin-keychain', () => ({
   removeItem: (...args: unknown[]) => mockRemoveItem(...args),
 }));
 
+function defaultInvokeImpl(cmd: string): Promise<unknown> {
+  if (cmd === 'get_global_shortcuts_enabled') return Promise.resolve(true);
+  if (cmd === 'set_global_shortcuts_enabled') return Promise.resolve(undefined);
+  if (cmd === 'get_setting') return Promise.resolve(null);
+  if (cmd === 'set_setting') return Promise.resolve(undefined);
+  return Promise.resolve(null);
+}
+
 describe('SettingsPanel', () => {
   beforeEach(() => {
     vi.clearAllMocks();
-    mockInvoke.mockResolvedValue(null);
+    mockInvoke.mockImplementation((cmd: string) => defaultInvokeImpl(cmd));
     mockGetItem.mockResolvedValue(null);
     mockSaveItem.mockResolvedValue(undefined);
     mockRemoveItem.mockResolvedValue(undefined);
@@ -31,68 +39,39 @@ describe('SettingsPanel', () => {
   });
 
   describe('Rendering', () => {
-    it('renders nothing when isOpen is false', () => {
-      const { container } = render(
-        <SettingsPanel isOpen={false} onClose={vi.fn()} />
-      );
-      expect(container.firstChild).toBeNull();
-    });
-
-    it('renders overlay and panel when isOpen is true', async () => {
-      render(<SettingsPanel isOpen={true} onClose={vi.fn()} />);
+    it('renders settings panel as a content screen (no modal overlay)', async () => {
+      render(<SettingsPanel onBack={vi.fn()} />);
 
       await waitFor(() => {
-        expect(screen.getByTestId('settings-overlay')).toBeTruthy();
         expect(screen.getByTestId('settings-panel')).toBeTruthy();
       });
+      expect(screen.queryByTestId('settings-overlay')).toBeNull();
     });
 
-    it('renders all three tabs', async () => {
-      render(<SettingsPanel isOpen={true} onClose={vi.fn()} />);
+    it('renders all three inline sections (LLM / Keybindings / Display)', async () => {
+      render(<SettingsPanel onBack={vi.fn()} />);
 
       await waitFor(() => {
-        expect(screen.getByTestId('tab-llm')).toBeTruthy();
-        expect(screen.getByTestId('tab-keybindings')).toBeTruthy();
-        expect(screen.getByTestId('tab-display')).toBeTruthy();
+        expect(screen.getByTestId('settings-section-llm')).toBeTruthy();
+        expect(screen.getByTestId('settings-section-keybindings')).toBeTruthy();
+        expect(screen.getByTestId('settings-section-display')).toBeTruthy();
       });
     });
 
-    it('renders LLM Config tab content by default', async () => {
-      render(<SettingsPanel isOpen={true} onClose={vi.fn()} />);
+    it('renders LLM Config inputs', async () => {
+      render(<SettingsPanel onBack={vi.fn()} />);
 
       await waitFor(() => {
-        expect(screen.getByTestId('llm-config-content')).toBeTruthy();
         expect(screen.getByTestId('api-url-input')).toBeTruthy();
         expect(screen.getByTestId('model-input')).toBeTruthy();
         expect(screen.getByTestId('api-key-input')).toBeTruthy();
       });
     });
 
-    it('renders keybindings tab content when clicked', async () => {
-      render(<SettingsPanel isOpen={true} onClose={vi.fn()} />);
+    it('renders display section controls', async () => {
+      render(<SettingsPanel onBack={vi.fn()} />);
 
       await waitFor(() => {
-        expect(screen.getByTestId('tab-keybindings')).toBeTruthy();
-      });
-
-      fireEvent.click(screen.getByTestId('tab-keybindings'));
-
-      await waitFor(() => {
-        expect(screen.getByTestId('keybindings-content')).toBeTruthy();
-      });
-    });
-
-    it('renders display tab content when clicked', async () => {
-      render(<SettingsPanel isOpen={true} onClose={vi.fn()} />);
-
-      await waitFor(() => {
-        expect(screen.getByTestId('tab-display')).toBeTruthy();
-      });
-
-      fireEvent.click(screen.getByTestId('tab-display'));
-
-      await waitFor(() => {
-        expect(screen.getByTestId('display-content')).toBeTruthy();
         expect(screen.getByTestId('subtitle-mode-select')).toBeTruthy();
         expect(screen.getByTestId('playback-speed-select')).toBeTruthy();
         expect(screen.getByTestId('osd-toggle')).toBeTruthy();
@@ -100,7 +79,7 @@ describe('SettingsPanel', () => {
     });
 
     it('has Save and Cancel buttons in footer', async () => {
-      render(<SettingsPanel isOpen={true} onClose={vi.fn()} />);
+      render(<SettingsPanel onBack={vi.fn()} />);
 
       await waitFor(() => {
         expect(screen.getByTestId('save-button')).toBeTruthy();
@@ -108,18 +87,18 @@ describe('SettingsPanel', () => {
       });
     });
 
-    it('has close button in header', async () => {
-      render(<SettingsPanel isOpen={true} onClose={vi.fn()} />);
+    it('has a back caret button in the header', async () => {
+      render(<SettingsPanel onBack={vi.fn()} />);
 
       await waitFor(() => {
-        expect(screen.getByTestId('close-settings-button')).toBeTruthy();
+        expect(screen.getByTestId('settings-back-button')).toBeTruthy();
       });
     });
   });
 
-  describe('LLM Config Tab', () => {
+  describe('LLM Config Section', () => {
     it('loads settings on mount', async () => {
-      render(<SettingsPanel isOpen={true} onClose={vi.fn()} />);
+      render(<SettingsPanel onBack={vi.fn()} />);
 
       await waitFor(() => {
         expect(mockInvoke).toHaveBeenCalledWith('get_setting', { key: 'api_url' });
@@ -131,7 +110,7 @@ describe('SettingsPanel', () => {
     });
 
     it('loads API key from keychain on mount', async () => {
-      render(<SettingsPanel isOpen={true} onClose={vi.fn()} />);
+      render(<SettingsPanel onBack={vi.fn()} />);
 
       await waitFor(() => {
         expect(mockGetItem).toHaveBeenCalledWith('jojo-listen-api-key');
@@ -141,7 +120,7 @@ describe('SettingsPanel', () => {
     it('displays API key input with masked value when key exists', async () => {
       mockGetItem.mockResolvedValue('sk-test123456789');
 
-      render(<SettingsPanel isOpen={true} onClose={vi.fn()} />);
+      render(<SettingsPanel onBack={vi.fn()} />);
 
       await waitFor(() => {
         expect(screen.getByTestId('api-key-input')).toBeTruthy();
@@ -155,7 +134,7 @@ describe('SettingsPanel', () => {
     it('shows clear button when API key exists', async () => {
       mockGetItem.mockResolvedValue('sk-test123456789');
 
-      render(<SettingsPanel isOpen={true} onClose={vi.fn()} />);
+      render(<SettingsPanel onBack={vi.fn()} />);
 
       await waitFor(() => {
         expect(screen.getByTestId('clear-api-key-button')).toBeTruthy();
@@ -163,7 +142,7 @@ describe('SettingsPanel', () => {
     });
 
     it('does not show clear button when API key is empty', async () => {
-      render(<SettingsPanel isOpen={true} onClose={vi.fn()} />);
+      render(<SettingsPanel onBack={vi.fn()} />);
 
       await waitFor(() => {
         expect(screen.queryByTestId('clear-api-key-button')).toBeNull();
@@ -171,7 +150,7 @@ describe('SettingsPanel', () => {
     });
 
     it('has Test Connection button', async () => {
-      render(<SettingsPanel isOpen={true} onClose={vi.fn()} />);
+      render(<SettingsPanel onBack={vi.fn()} />);
 
       await waitFor(() => {
         expect(screen.getByTestId('test-connection-button')).toBeTruthy();
@@ -179,7 +158,7 @@ describe('SettingsPanel', () => {
     });
 
     it('accepts input in API URL field', async () => {
-      render(<SettingsPanel isOpen={true} onClose={vi.fn()} />);
+      render(<SettingsPanel onBack={vi.fn()} />);
 
       await waitFor(() => {
         expect(screen.getByTestId('api-url-input')).toBeTruthy();
@@ -192,7 +171,7 @@ describe('SettingsPanel', () => {
     });
 
     it('accepts input in Model field', async () => {
-      render(<SettingsPanel isOpen={true} onClose={vi.fn()} />);
+      render(<SettingsPanel onBack={vi.fn()} />);
 
       await waitFor(() => {
         expect(screen.getByTestId('model-input')).toBeTruthy();
@@ -205,7 +184,7 @@ describe('SettingsPanel', () => {
     });
 
     it('accepts input in API Key field', async () => {
-      render(<SettingsPanel isOpen={true} onClose={vi.fn()} />);
+      render(<SettingsPanel onBack={vi.fn()} />);
 
       await waitFor(() => {
         expect(screen.getByTestId('api-key-input')).toBeTruthy();
@@ -220,7 +199,7 @@ describe('SettingsPanel', () => {
     it('clears API key when clear button is clicked', async () => {
       mockGetItem.mockResolvedValue('sk-test123456789');
 
-      render(<SettingsPanel isOpen={true} onClose={vi.fn()} />);
+      render(<SettingsPanel onBack={vi.fn()} />);
 
       await waitFor(() => {
         expect(screen.getByTestId('clear-api-key-button')).toBeTruthy();
@@ -234,18 +213,11 @@ describe('SettingsPanel', () => {
     });
   });
 
-  describe('Keybindings Tab', () => {
-    it('displays all keyboard shortcuts', async () => {
-      render(<SettingsPanel isOpen={true} onClose={vi.fn()} />);
+  describe('Keybindings Section', () => {
+    it('displays all keyboard shortcut descriptions', async () => {
+      render(<SettingsPanel onBack={vi.fn()} />);
 
       await waitFor(() => {
-        expect(screen.getByTestId('tab-keybindings')).toBeTruthy();
-      });
-
-      fireEvent.click(screen.getByTestId('tab-keybindings'));
-
-      await waitFor(() => {
-        expect(screen.getByTestId('keybindings-content')).toBeTruthy();
         expect(screen.getByText('Play / Pause')).toBeTruthy();
         expect(screen.getByText('Seek backward 5s')).toBeTruthy();
         expect(screen.getByText('Seek forward 5s')).toBeTruthy();
@@ -257,39 +229,29 @@ describe('SettingsPanel', () => {
         expect(screen.getByText('Clear A-B Loop')).toBeTruthy();
         expect(screen.getByText('Decrease playback speed')).toBeTruthy();
         expect(screen.getByText('Increase playback speed')).toBeTruthy();
-        expect(screen.getByText('Toggle stealth mode')).toBeTruthy();
+        expect(screen.getByText('Cycle player surface')).toBeTruthy();
         expect(screen.getByText('Toggle click-through')).toBeTruthy();
         expect(screen.getByText('Open settings')).toBeTruthy();
         expect(screen.getByText('Close / Exit')).toBeTruthy();
+        expect(screen.getByText('Show / hide popover')).toBeTruthy();
       });
     });
 
-    it('displays keyboard keys in kbd elements', async () => {
-      render(<SettingsPanel isOpen={true} onClose={vi.fn()} />);
+    it('renders both bare-key and global twin for each binding', async () => {
+      render(<SettingsPanel onBack={vi.fn()} />);
 
       await waitFor(() => {
-        expect(screen.getByTestId('tab-keybindings')).toBeTruthy();
-      });
-
-      fireEvent.click(screen.getByTestId('tab-keybindings'));
-
-      await waitFor(() => {
-        const kbdElements = document.querySelectorAll('kbd');
-        const spaceKbd = Array.from(kbdElements).find(el => el.textContent === 'Space');
-        expect(spaceKbd).toBeTruthy();
+        // bare-key column
+        expect(screen.getByTestId('keybinding-in-Play / Pause')).toBeTruthy();
+        // global column
+        expect(screen.getByTestId('keybinding-global-Play / Pause')).toBeTruthy();
       });
     });
   });
 
-  describe('Display Tab', () => {
+  describe('Display Section', () => {
     it('renders subtitle mode dropdown with all options', async () => {
-      render(<SettingsPanel isOpen={true} onClose={vi.fn()} />);
-
-      await waitFor(() => {
-        expect(screen.getByTestId('tab-display')).toBeTruthy();
-      });
-
-      fireEvent.click(screen.getByTestId('tab-display'));
+      render(<SettingsPanel onBack={vi.fn()} />);
 
       await waitFor(() => {
         const select = screen.getByTestId('subtitle-mode-select') as HTMLSelectElement;
@@ -303,13 +265,7 @@ describe('SettingsPanel', () => {
     });
 
     it('renders playback speed dropdown with all options', async () => {
-      render(<SettingsPanel isOpen={true} onClose={vi.fn()} />);
-
-      await waitFor(() => {
-        expect(screen.getByTestId('tab-display')).toBeTruthy();
-      });
-
-      fireEvent.click(screen.getByTestId('tab-display'));
+      render(<SettingsPanel onBack={vi.fn()} />);
 
       await waitFor(() => {
         const select = screen.getByTestId('playback-speed-select') as HTMLSelectElement;
@@ -324,13 +280,7 @@ describe('SettingsPanel', () => {
     });
 
     it('renders OSD toggle checkbox', async () => {
-      render(<SettingsPanel isOpen={true} onClose={vi.fn()} />);
-
-      await waitFor(() => {
-        expect(screen.getByTestId('tab-display')).toBeTruthy();
-      });
-
-      fireEvent.click(screen.getByTestId('tab-display'));
+      render(<SettingsPanel onBack={vi.fn()} />);
 
       await waitFor(() => {
         const toggle = screen.getByTestId('osd-toggle') as HTMLInputElement;
@@ -340,13 +290,7 @@ describe('SettingsPanel', () => {
     });
 
     it('changes subtitle mode when dropdown changes', async () => {
-      render(<SettingsPanel isOpen={true} onClose={vi.fn()} />);
-
-      await waitFor(() => {
-        expect(screen.getByTestId('tab-display')).toBeTruthy();
-      });
-
-      fireEvent.click(screen.getByTestId('tab-display'));
+      render(<SettingsPanel onBack={vi.fn()} />);
 
       await waitFor(() => {
         const select = screen.getByTestId('subtitle-mode-select') as HTMLSelectElement;
@@ -356,13 +300,7 @@ describe('SettingsPanel', () => {
     });
 
     it('changes playback speed when dropdown changes', async () => {
-      render(<SettingsPanel isOpen={true} onClose={vi.fn()} />);
-
-      await waitFor(() => {
-        expect(screen.getByTestId('tab-display')).toBeTruthy();
-      });
-
-      fireEvent.click(screen.getByTestId('tab-display'));
+      render(<SettingsPanel onBack={vi.fn()} />);
 
       await waitFor(() => {
         const select = screen.getByTestId('playback-speed-select') as HTMLSelectElement;
@@ -372,13 +310,7 @@ describe('SettingsPanel', () => {
     });
 
     it('toggles OSD checkbox', async () => {
-      render(<SettingsPanel isOpen={true} onClose={vi.fn()} />);
-
-      await waitFor(() => {
-        expect(screen.getByTestId('tab-display')).toBeTruthy();
-      });
-
-      fireEvent.click(screen.getByTestId('tab-display'));
+      render(<SettingsPanel onBack={vi.fn()} />);
 
       await waitFor(() => {
         const toggle = screen.getByTestId('osd-toggle') as HTMLInputElement;
@@ -389,10 +321,70 @@ describe('SettingsPanel', () => {
     });
   });
 
+  describe('Global shortcuts master switch', () => {
+    it('reads initial state from Rust on mount', async () => {
+      render(<SettingsPanel onBack={vi.fn()} />);
+
+      await waitFor(() => {
+        expect(mockInvoke).toHaveBeenCalledWith('get_global_shortcuts_enabled');
+      });
+    });
+
+    it('renders pressed when enabled', async () => {
+      mockInvoke.mockImplementation((cmd: string) => {
+        if (cmd === 'get_global_shortcuts_enabled') return Promise.resolve(true);
+        return defaultInvokeImpl(cmd);
+      });
+
+      render(<SettingsPanel onBack={vi.fn()} />);
+
+      await waitFor(() => {
+        const toggle = screen.getByTestId('global-shortcuts-toggle');
+        expect(toggle.getAttribute('aria-pressed')).toBe('true');
+      });
+    });
+
+    it('renders unpressed when disabled', async () => {
+      mockInvoke.mockImplementation((cmd: string) => {
+        if (cmd === 'get_global_shortcuts_enabled') return Promise.resolve(false);
+        return defaultInvokeImpl(cmd);
+      });
+
+      render(<SettingsPanel onBack={vi.fn()} />);
+
+      await waitFor(() => {
+        const toggle = screen.getByTestId('global-shortcuts-toggle');
+        expect(toggle.getAttribute('aria-pressed')).toBe('false');
+      });
+    });
+
+    it('calls set_global_shortcuts_enabled when toggled', async () => {
+      mockInvoke.mockImplementation((cmd: string) => {
+        if (cmd === 'get_global_shortcuts_enabled') return Promise.resolve(true);
+        return defaultInvokeImpl(cmd);
+      });
+
+      render(<SettingsPanel onBack={vi.fn()} />);
+
+      await waitFor(() => {
+        const toggle = screen.getByTestId('global-shortcuts-toggle');
+        expect(toggle.getAttribute('aria-pressed')).toBe('true');
+      });
+
+      fireEvent.click(screen.getByTestId('global-shortcuts-toggle'));
+
+      await waitFor(() => {
+        expect(mockInvoke).toHaveBeenCalledWith('set_global_shortcuts_enabled', {
+          enabled: false,
+        });
+      });
+    });
+  });
+
   describe('Save and Cancel', () => {
-    it('calls onClose when Cancel button is clicked', async () => {
-      const onClose = vi.fn();
-      render(<SettingsPanel isOpen={true} onClose={onClose} />);
+    it('calls onBack when Cancel button is clicked', async () => {
+      const onBack = vi.fn();
+      render(<SettingsPanel onBack={onBack} />);
 
       await waitFor(() => {
         expect(screen.getByTestId('cancel-button')).toBeTruthy();
@@ -401,29 +393,29 @@ describe('SettingsPanel', () => {
       fireEvent.click(screen.getByTestId('cancel-button'));
 
       await waitFor(() => {
-        expect(onClose).toHaveBeenCalledTimes(1);
+        expect(onBack).toHaveBeenCalledTimes(1);
       });
     });
 
-    it('calls onClose when close button is clicked', async () => {
-      const onClose = vi.fn();
-      render(<SettingsPanel isOpen={true} onClose={onClose} />);
+    it('calls onBack when back caret button is clicked', async () => {
+      const onBack = vi.fn();
+      render(<SettingsPanel onBack={onBack} />);
 
       await waitFor(() => {
-        expect(screen.getByTestId('close-settings-button')).toBeTruthy();
+        expect(screen.getByTestId('settings-back-button')).toBeTruthy();
       });
 
-      fireEvent.click(screen.getByTestId('close-settings-button'));
+      fireEvent.click(screen.getByTestId('settings-back-button'));
 
       await waitFor(() => {
-        expect(onClose).toHaveBeenCalledTimes(1);
+        expect(onBack).toHaveBeenCalledTimes(1);
       });
     });
 
-    it('saves settings and calls onClose when Save button is clicked', async () => {
-      const onClose = vi.fn();
+    it('saves settings and calls onBack when Save button is clicked', async () => {
+      const onBack = vi.fn();
 
-      render(<SettingsPanel isOpen={true} onClose={onClose} />);
+      render(<SettingsPanel onBack={onBack} />);
 
       await waitFor(() => {
         expect(screen.getByTestId('save-button')).toBeTruthy();
@@ -437,14 +429,14 @@ describe('SettingsPanel', () => {
         expect(mockInvoke).toHaveBeenCalledWith('set_setting', { key: 'subtitle_mode', value: expect.any(String) });
         expect(mockInvoke).toHaveBeenCalledWith('set_setting', { key: 'playback_speed', value: expect.any(String) });
         expect(mockInvoke).toHaveBeenCalledWith('set_setting', { key: 'osd_enabled', value: expect.any(String) });
-        expect(onClose).toHaveBeenCalledTimes(1);
+        expect(onBack).toHaveBeenCalledTimes(1);
       });
     });
 
     it('saves API key to keychain when save is clicked', async () => {
-      const onClose = vi.fn();
+      const onBack = vi.fn();
 
-      render(<SettingsPanel isOpen={true} onClose={onClose} />);
+      render(<SettingsPanel onBack={onBack} />);
 
       await waitFor(() => {
         expect(screen.getByTestId('api-key-input')).toBeTruthy();
@@ -464,9 +456,9 @@ describe('SettingsPanel', () => {
     });
 
     it('does not save API key when key is empty', async () => {
-      const onClose = vi.fn();
+      const onBack = vi.fn();
 
-      render(<SettingsPanel isOpen={true} onClose={onClose} />);
+      render(<SettingsPanel onBack={onBack} />);
 
       await waitFor(() => {
         expect(screen.getByTestId('save-button')).toBeTruthy();
@@ -480,10 +472,14 @@ describe('SettingsPanel', () => {
     });
 
     it('shows saving state when isSaving is true', async () => {
-      mockInvoke.mockImplementation(() => new Promise(() => {}));
-      const onClose = vi.fn();
+      mockInvoke.mockImplementation((cmd: string) => {
+        if (cmd === 'get_global_shortcuts_enabled') return Promise.resolve(true);
+        if (cmd === 'set_setting') return new Promise(() => {});
+        return Promise.resolve(null);
+      });
+      const onBack = vi.fn();
 
-      render(<SettingsPanel isOpen={true} onClose={onClose} />);
+      render(<SettingsPanel onBack={onBack} />);
 
       await waitFor(() => {
         expect(screen.getByTestId('save-button')).toBeTruthy();
@@ -504,7 +500,7 @@ describe('SettingsPanel', () => {
         status: 200,
       }));
 
-      render(<SettingsPanel isOpen={true} onClose={vi.fn()} />);
+      render(<SettingsPanel onBack={vi.fn()} />);
 
       await waitFor(() => {
         expect(screen.getByTestId('api-key-input')).toBeTruthy();
@@ -531,7 +527,7 @@ describe('SettingsPanel', () => {
         status: 401,
       }));
 
-      render(<SettingsPanel isOpen={true} onClose={vi.fn()} />);
+      render(<SettingsPanel onBack={vi.fn()} />);
 
       await waitFor(() => {
         expect(screen.getByTestId('api-key-input')).toBeTruthy();
@@ -553,7 +549,7 @@ describe('SettingsPanel', () => {
     });
 
     it('disables test button when API key is empty', async () => {
-      render(<SettingsPanel isOpen={true} onClose={vi.fn()} />);
+      render(<SettingsPanel onBack={vi.fn()} />);
 
       await waitFor(() => {
         expect(screen.getByTestId('test-connection-button')).toBeTruthy();
@@ -561,36 +557,6 @@ describe('SettingsPanel', () => {
 
       const button = screen.getByTestId('test-connection-button') as HTMLButtonElement;
       expect(button.disabled).toBe(true);
-    });
-  });
-
-  describe('Overlay behavior', () => {
-    it('closes when overlay is clicked', async () => {
-      const onClose = vi.fn();
-      render(<SettingsPanel isOpen={true} onClose={onClose} />);
-
-      await waitFor(() => {
-        expect(screen.getByTestId('settings-overlay')).toBeTruthy();
-      });
-
-      fireEvent.click(screen.getByTestId('settings-overlay'));
-
-      await waitFor(() => {
-        expect(onClose).toHaveBeenCalledTimes(1);
-      });
-    });
-
-    it('does not close when panel is clicked', async () => {
-      const onClose = vi.fn();
-      render(<SettingsPanel isOpen={true} onClose={onClose} />);
-
-      await waitFor(() => {
-        expect(screen.getByTestId('settings-panel')).toBeTruthy();
-      });
-
-      fireEvent.click(screen.getByTestId('settings-panel'));
-
-      expect(onClose).not.toHaveBeenCalled();
     });
   });
 });

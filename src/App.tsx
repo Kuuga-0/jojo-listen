@@ -10,8 +10,7 @@ import { VideoPlayer, type VideoPlayerHandle } from './components/VideoPlayer';
 import { SubtitleRenderer, type DisplayMode } from './components/SubtitleRenderer';
 import { AnalysisCard } from './components/AnalysisCard';
 import { PlayerSurface } from './components/PlayerSurface';
-import { Popover, type PopoverSurface } from './components/Popover';
-import { SettingsPanel } from './components/SettingsPanel';
+import { Popover, type PopoverSubscreen, type PopoverSurface } from './components/Popover';
 import { ErrorBoundary } from './components/ErrorBoundary';
 import { LoadingSpinner } from './components/LoadingSpinner';
 import { ToastProvider, useToast } from './components/Toast';
@@ -44,7 +43,7 @@ function AppContent() {
   const [subtitleCues, setSubtitleCues] = useState<SubtitleCue[]>([]);
   const [displayMode] = useState<DisplayMode>('word-segmented');
   const [isClickThrough, setIsClickThrough] = useState(false);
-  const [settingsOpen, setSettingsOpen] = useState(false);
+  const [popoverSubscreen, setPopoverSubscreen] = useState<PopoverSubscreen>('library');
   const [videoLoading, setVideoLoading] = useState(false);
   const [subtitleLoading] = useState(false);
   const [videoSrc, setVideoSrc] = useState<string | null>(null);
@@ -296,17 +295,19 @@ function AppContent() {
     onEscape: useCallback(() => {
       if (analysis.analysisResponse || analysis.isLoading) {
         analysis.closeAnalysis();
-      } else if (settingsOpen) {
-        setSettingsOpen(false);
+      } else if (popoverSubscreen === 'settings') {
+        setPopoverSubscreen('library');
       }
-    }, [analysis, settingsOpen]),
+    }, [analysis, popoverSubscreen]),
 
     onToggleStealth: cyclePlayerSurface,
 
     onToggleClickThrough: toggleClickThrough,
 
     onOpenSettings: useCallback(() => {
-      setSettingsOpen(true);
+      setSurface('popover');
+      setPopoverVisible(true);
+      setPopoverSubscreen('settings');
     }, []),
   };
 
@@ -327,7 +328,11 @@ function AppContent() {
         ['tray://show-popover', () => setPopoverVisible(true)],
         ['tray://surface-mini', () => launchSurface('mini')],
         ['tray://surface-subtitle-bar', () => launchSurface('subtitle-bar')],
-        ['tray://open-settings', () => setSettingsOpen(true)],
+        ['tray://open-settings', () => {
+          setSurface('popover');
+          setPopoverVisible(true);
+          setPopoverSubscreen('settings');
+        }],
       ];
       for (const [name, handler] of pairs) {
         const unlisten = await listen(name, handler);
@@ -383,7 +388,6 @@ function AppContent() {
           onImportVideo={handleImportVideo}
           onVideoSelect={handleVideoSelect}
           onLaunchSurface={launchSurface}
-          onOpenSettings={() => setSettingsOpen(true)}
           onPlayPause={shortcutCallbacks.onPlayPause}
           onPrevSub={shortcutCallbacks.onPreviousSubtitle}
           onNextSub={shortcutCallbacks.onNextSubtitle}
@@ -393,6 +397,8 @@ function AppContent() {
           onABLoopAdvance={advanceABLoop}
           playbackRate={playbackRate.currentRate}
           onCycleSpeed={cycleSpeed}
+          subscreen={popoverSubscreen}
+          onSubscreenChange={setPopoverSubscreen}
         />
       )}
     </AnimatePresence>
@@ -454,8 +460,6 @@ function AppContent() {
             onRetry={analysis.retry}
           />
         )}
-
-        <SettingsPanel isOpen={settingsOpen} onClose={() => setSettingsOpen(false)} />
       </div>
     );
   };
@@ -477,9 +481,6 @@ function AppContent() {
   return (
     <div style={styles.appRoot} data-testid="app-root">
       {surface === 'popover' ? renderPopoverLayer() : renderPlayer()}
-      {surface === 'popover' && settingsOpen && (
-        <SettingsPanel isOpen={settingsOpen} onClose={() => setSettingsOpen(false)} />
-      )}
     </div>
   );
 }

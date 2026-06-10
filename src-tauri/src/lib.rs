@@ -7,6 +7,8 @@ mod window_anchor;
 use db::commands::DbState;
 use tauri::{Emitter, Listener, Manager, WindowEvent};
 
+const ONBOARDING_KEY: &str = "onboarding_shown";
+
 #[tauri::command]
 fn convert_file_src(path: String) -> String {
     format!("asset://localhost/{}", path.trim_start_matches('/'))
@@ -18,6 +20,40 @@ fn convert_file_src(path: String) -> String {
 #[tauri::command]
 fn toggle_popover(app: tauri::AppHandle) -> Result<bool, String> {
     tray::toggle_popover(&app).map_err(|e| e.to_string())
+}
+
+/// Returns `true` when the onboarding banner has not yet been shown to the user.
+/// Backed by the `onboarding_shown` row in the SQLite `settings` table.
+#[tauri::command]
+fn is_first_launch(state: tauri::State<'_, DbState>) -> Result<bool, String> {
+    let conn = state.0.lock().map_err(|e| e.to_string())?;
+    match db::get_setting(&conn, ONBOARDING_KEY).map_err(|e| e.to_string())? {
+        Some(v) => Ok(v != "true"),
+        None => Ok(true),
+    }
+}
+
+/// Persist `onboarding_shown = "true"` so the popover never re-shows the
+/// first-launch banner.
+#[tauri::command]
+fn mark_onboarding_shown(state: tauri::State<'_, DbState>) -> Result<(), String> {
+    let conn = state.0.lock().map_err(|e| e.to_string())?;
+    db::set_setting(&conn, ONBOARDING_KEY, "true").map_err(|e| e.to_string())
+}
+
+/// Read first-launch state directly (Rust-internal helper). Avoids relocking
+/// the mutex while a frontend command holds it.
+fn read_first_launch(app: &tauri::AppHandle) -> bool {
+    let state = app.state::<DbState>();
+    let conn = match state.0.lock() {
+        Ok(c) => c,
+        Err(_) => return false,
+    };
+    match db::get_setting(&conn, ONBOARDING_KEY) {
+        Ok(Some(v)) => v != "true",
+        Ok(None) => true,
+        Err(_) => false,
+    }
 }
 
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
@@ -102,6 +138,17 @@ pub fn run() {
                 }
             });
 
+            // First-launch onboarding: if this is a fresh install (the
+            // onboarding_shown flag is absent in the settings table), open
+            // the popover automatically so the user discovers the menubar
+            // icon. The popover frontend renders the onboarding banner on
+            // mount when `is_first_launch` returns true.
+            if read_first_launch(app.handle()) {
+                if let Err(err) = tray::toggle_popover(app.handle()) {
+                    log::warn!("first-launch toggle_popover failed: {}", err);
+                }
+            }
+
             #[cfg(debug_assertions)]
             {
                 if let Some(window) = app.get_webview_window("main") {
@@ -113,6 +160,8 @@ pub fn run() {
         .invoke_handler(tauri::generate_handler![
             convert_file_src,
             toggle_popover,
+            is_first_launch,
+            mark_onboarding_shown,
             llm::analyze_sentence,
             db::commands::save_progress,
             db::commands::get_progress,
