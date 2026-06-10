@@ -39,12 +39,5 @@
       "icons/icon.ico"
     ]
   },
-  "plugins": {
-    "fs": {
-      "scope": {
-        "allow": ["$APPDATA/**", "$AUDIO/**", "$DOCUMENT/**", "$DOWNLOAD/**", "$HOME/**"],
-        "deny": []
-      }
-    }
-  }
+  "plugins": {}
 }
