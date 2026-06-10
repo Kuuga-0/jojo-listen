@@ -1,5 +1,7 @@
 mod db;
 mod llm;
+mod shortcuts;
+mod tray;
 
 use db::commands::DbState;
 use tauri::Manager;
@@ -33,10 +35,38 @@ pub fn run() {
 
             app.manage(DbState(std::sync::Mutex::new(conn)));
 
+            // macOS: drop to Accessory policy so the Dock icon disappears
+            // and the app does not show in Cmd+Tab. The bundled `Info.plist`
+            // sets `LSUIElement=true` for production builds, but this runtime
+            // call ensures `tauri dev` matches production behaviour.
+            #[cfg(target_os = "macos")]
+            {
+                app.set_activation_policy(tauri::ActivationPolicy::Accessory);
+            }
+
+            // Register the system tray icon + native context menu before
+            // anything that emits tray events, so listeners on the
+            // frontend find a live tray to bind against.
+            if let Err(err) = tray::build_tray(app.handle()) {
+                log::error!("failed to build tray icon: {}", err);
+            }
+
+            // Register global shortcuts if the master switch is enabled
+            // (default true). The frontend can flip it without restart via
+            // `set_global_shortcuts_enabled`.
+            if shortcuts::read_enabled(app.handle()) {
+                if let Err(err) = shortcuts::register_all(app.handle()) {
+                    log::error!("failed to register global shortcuts: {}", err);
+                }
+            } else {
+                log::info!("global shortcuts disabled by user setting; skipping registration");
+            }
+
             #[cfg(debug_assertions)]
             {
-                let window = app.get_webview_window("main").unwrap();
-                window.open_devtools();
+                if let Some(window) = app.get_webview_window("main") {
+                    window.open_devtools();
+                }
             }
             Ok(())
         })
@@ -55,6 +85,8 @@ pub fn run() {
             db::commands::update_video_duration,
             db::commands::get_setting,
             db::commands::set_setting,
+            shortcuts::get_global_shortcuts_enabled,
+            shortcuts::set_global_shortcuts_enabled,
         ])
         .run(tauri::generate_context!())
         .expect("error while running tauri application");
