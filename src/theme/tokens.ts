@@ -50,6 +50,8 @@ export const tokens = {
   shadows: {
     card: '0 8px 32px rgba(0, 0, 0, 0.3)',
     button: '0 2px 8px rgba(0, 0, 0, 0.2)',
+    popover:
+      '0 18px 60px rgba(0, 0, 0, 0.42), 0 1px 0 rgba(255, 255, 255, 0.04) inset',
   },
   blur: {
     md: 'blur(20px)',
@@ -112,6 +114,7 @@ export const cssVariables = {
   '--font-mono': tokens.fontMono,
   '--shadow-card': tokens.shadows.card,
   '--shadow-button': tokens.shadows.button,
+  '--shadow-popover': tokens.shadows.popover,
   '--blur-md': tokens.blur.md,
   '--blur-lg': tokens.blur.lg,
   '--duration-normal': tokens.transitions.normal,

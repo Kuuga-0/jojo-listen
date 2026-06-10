@@ -22,7 +22,33 @@ use tauri::{
     AppHandle, Emitter, Manager, Runtime,
 };
 
+use crate::window_anchor;
+
 const TRAY_ICON_ID: &str = "main";
+const MAIN_WINDOW_LABEL: &str = "main";
+
+/// Toggle the popover window's visibility, anchoring it under the tray icon
+/// when summoning. Used by both the tray left-click handler and the
+/// `shortcut://toggle_popover` event path that the frontend forwards.
+pub fn toggle_popover<R: Runtime>(app: &AppHandle<R>) -> tauri::Result<bool> {
+    let window = match app.get_webview_window(MAIN_WINDOW_LABEL) {
+        Some(w) => w,
+        None => {
+            log::warn!("toggle_popover: main window not found");
+            return Ok(false);
+        }
+    };
+    let visible = window.is_visible().unwrap_or(false);
+    if visible {
+        window_anchor::hide_popover(&window)?;
+        let _ = app.emit("popover://visibility-changed", false);
+        Ok(false)
+    } else {
+        window_anchor::show_popover(&window)?;
+        let _ = app.emit("popover://visibility-changed", true);
+        Ok(true)
+    }
+}
 
 /// Build and register the system tray icon + menu.
 ///
@@ -75,6 +101,12 @@ pub fn build_tray<R: Runtime>(app: &AppHandle<R>) -> tauri::Result<()> {
             } = event
             {
                 let app = tray.app_handle();
+                if let Err(err) = toggle_popover(app) {
+                    log::warn!("toggle_popover from tray click failed: {}", err);
+                }
+                // Frontend listeners want a wakeup signal even when the
+                // visibility-change is handled fully by Rust, so emit the
+                // historic event too. This keeps Phase-7 wiring intact.
                 if let Err(err) = app.emit("tray://toggle-popover", ()) {
                     log::warn!("failed to emit tray://toggle-popover: {}", err);
                 }

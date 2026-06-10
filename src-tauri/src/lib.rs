@@ -2,13 +2,22 @@ mod db;
 mod llm;
 mod shortcuts;
 mod tray;
+mod window_anchor;
 
 use db::commands::DbState;
-use tauri::Manager;
+use tauri::{Emitter, Listener, Manager, WindowEvent};
 
 #[tauri::command]
 fn convert_file_src(path: String) -> String {
     format!("asset://localhost/{}", path.trim_start_matches('/'))
+}
+
+/// Frontend-callable command to toggle popover visibility.
+/// Mirrors the tray-icon left-click behaviour so the renderer can summon
+/// the popover from a UI control too (e.g. onboarding affordance).
+#[tauri::command]
+fn toggle_popover(app: tauri::AppHandle) -> Result<bool, String> {
+    tray::toggle_popover(&app).map_err(|e| e.to_string())
 }
 
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
@@ -62,6 +71,37 @@ pub fn run() {
                 log::info!("global shortcuts disabled by user setting; skipping registration");
             }
 
+            // The popover auto-hides when it loses focus. This mirrors the
+            // outside-click dismissal pattern of native menubar utilities.
+            // Caveat: a brief focus loss can happen mid-drag; if that proves
+            // jittery in manual testing we'll move to `tauri-nspanel`.
+            if let Some(window) = app.get_webview_window("main") {
+                let handle = app.handle().clone();
+                window.on_window_event(move |event| {
+                    if let WindowEvent::Focused(false) = event {
+                        if let Some(w) = handle.get_webview_window("main") {
+                            if w.is_visible().unwrap_or(false) {
+                                if let Err(err) = window_anchor::hide_popover(&w) {
+                                    log::warn!("focus-loss hide failed: {}", err);
+                                }
+                                let _ = handle.emit("popover://visibility-changed", false);
+                            }
+                        }
+                    }
+                });
+            }
+
+            // Frontend forwards the `shortcut://toggle_popover` event by
+            // listening to it; route the same event on the Rust side so
+            // toggling works even when the window is hidden and the renderer
+            // hasn't subscribed yet (e.g. immediately after launch).
+            let handle = app.handle().clone();
+            app.listen("shortcut://toggle_popover", move |_event| {
+                if let Err(err) = tray::toggle_popover(&handle) {
+                    log::warn!("global-shortcut toggle_popover failed: {}", err);
+                }
+            });
+
             #[cfg(debug_assertions)]
             {
                 if let Some(window) = app.get_webview_window("main") {
@@ -72,6 +112,7 @@ pub fn run() {
         })
         .invoke_handler(tauri::generate_handler![
             convert_file_src,
+            toggle_popover,
             llm::analyze_sentence,
             db::commands::save_progress,
             db::commands::get_progress,

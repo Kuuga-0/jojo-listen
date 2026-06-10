@@ -7,16 +7,40 @@ vi.mock('@tauri-apps/plugin-dialog', () => ({
 }));
 
 vi.mock('@tauri-apps/api/core', () => ({
-  invoke: vi.fn(),
+  invoke: vi.fn().mockImplementation((cmd: string) => {
+    if (cmd === 'get_setting') return Promise.resolve(null);
+    return Promise.resolve(null);
+  }),
 }));
+
+vi.mock('@tauri-apps/api/event', () => ({
+  listen: vi.fn().mockResolvedValue(() => {}),
+}));
+
+vi.mock('motion/react', async () => {
+  const React = await import('react');
+  return {
+    motion: new Proxy(
+      {},
+      {
+        get:
+          (_target, key: string) =>
+          ({ children, ...props }: { children?: React.ReactNode } & Record<string, unknown>) =>
+            React.createElement(key, props as Record<string, unknown>, children),
+      },
+    ),
+    AnimatePresence: ({ children }: { children?: React.ReactNode }) => children,
+    useReducedMotion: () => false,
+  };
+});
 
 vi.mock('@tauri-apps/api/window', () => ({
   getCurrentWindow: vi.fn(() => ({
-    setSize: vi.fn(),
-    setAlwaysOnTop: vi.fn(),
-    setDecorations: vi.fn(),
+    setSize: vi.fn().mockResolvedValue(undefined),
+    setAlwaysOnTop: vi.fn().mockResolvedValue(undefined),
+    setDecorations: vi.fn().mockResolvedValue(undefined),
     outerPosition: vi.fn().mockResolvedValue({ x: 100, y: 100 }),
-    setPosition: vi.fn(),
+    setPosition: vi.fn().mockResolvedValue(undefined),
   })),
 }));
 
@@ -85,29 +109,24 @@ describe('Integration: App with ThemeProvider', () => {
     expect(screen.getByTestId('app-root')).toBeTruthy();
   });
 
-  it('shows home page by default', () => {
+  it('shows the popover surface by default', () => {
     render(h(App));
-    expect(screen.getByTestId('home-page')).toBeTruthy();
+    expect(screen.getByTestId('popover-root')).toBeTruthy();
   });
 
-  it('displays the app title', () => {
+  it('displays the app title in the popover header', () => {
     render(h(App));
     expect(screen.getByText('JoJo Listen')).toBeTruthy();
   });
 
-  it('shows import video button on home page', () => {
+  it('shows the import video button in the popover action row', () => {
     render(h(App));
-    expect(screen.getByTestId('import-video-button')).toBeTruthy();
+    expect(screen.getByTestId('popover-import-button')).toBeTruthy();
   });
 
-  it('shows import subtitle button on home page', () => {
+  it('shows the library section', () => {
     render(h(App));
-    expect(screen.getByTestId('import-subtitle-button')).toBeTruthy();
-  });
-
-  it('shows video list section', () => {
-    render(h(App));
-    expect(screen.getByTestId('video-list')).toBeTruthy();
+    expect(screen.getByTestId('popover-library')).toBeTruthy();
   });
 });
 
@@ -120,9 +139,9 @@ describe('Integration: Navigation', () => {
     vi.restoreAllMocks();
   });
 
-  it('starts on home page and shows empty library message', () => {
+  it('starts on the popover and shows the empty library copy', () => {
     render(h(App));
-    expect(screen.getByTestId('home-page')).toBeTruthy();
+    expect(screen.getByTestId('popover-root')).toBeTruthy();
     expect(screen.getByText(/no videos yet/i)).toBeTruthy();
   });
 });

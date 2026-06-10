@@ -1,42 +1,55 @@
 import { useState, useRef, useCallback, useEffect, type ReactNode } from 'react';
 import { open } from '@tauri-apps/plugin-dialog';
-import { FolderOpen, FileText, ArrowLeft, Repeat } from '@phosphor-icons/react';
+import { invoke } from '@tauri-apps/api/core';
+import { listen, type UnlistenFn } from '@tauri-apps/api/event';
+import { getCurrentWindow } from '@tauri-apps/api/window';
+import { LogicalSize } from '@tauri-apps/api/dpi';
+import { AnimatePresence } from 'motion/react';
+import { Repeat } from '@phosphor-icons/react';
 import { VideoPlayer, type VideoPlayerHandle } from './components/VideoPlayer';
 import { SubtitleRenderer, type DisplayMode } from './components/SubtitleRenderer';
 import { AnalysisCard } from './components/AnalysisCard';
-import { StealthMode, type StealthMode as StealthModeType } from './components/StealthMode';
+import { StealthMode } from './components/StealthMode';
+import { Popover, type PopoverSurface } from './components/Popover';
 import { SettingsPanel } from './components/SettingsPanel';
 import { ErrorBoundary } from './components/ErrorBoundary';
 import { LoadingSpinner } from './components/LoadingSpinner';
 import { ToastProvider, useToast } from './components/Toast';
 import { ThemeProvider } from './theme';
 import { useKeyboardShortcuts, type ShortcutCallbacks } from './hooks/useKeyboardShortcuts';
+import { useGlobalShortcutEvents } from './hooks/useGlobalShortcutEvents';
 import { useABLoop } from './hooks/useABLoop';
 import { usePlaybackRate } from './hooks/usePlaybackRate';
 import { useSubtitleAnalysis } from './hooks/useSubtitleAnalysis';
 import { useProgress, type VideoInfo } from './hooks/useProgress';
 import { useVideoSync } from './hooks/useVideoSync';
 import { convertFileSrc } from './lib/player/video';
-import { detectSubtitleFormat, parseSubtitle } from './lib/subtitle';
 import type { SubtitleCue } from './lib/subtitle/types';
 import './App.css';
 
-type View = 'home' | 'player';
+type Surface = 'popover' | 'mini' | 'subtitle-bar';
+
+const SURFACE_SIZES: Record<Exclude<Surface, 'popover'>, { width: number; height: number }> = {
+  mini: { width: 480, height: 320 },
+  'subtitle-bar': { width: 800, height: 100 },
+};
 
 function AppContent() {
   const playerRef = useRef<VideoPlayerHandle>(null);
   const videoElementRef = useRef<HTMLVideoElement | null>(null);
 
-  const [currentView, setCurrentView] = useState<View>('home');
+  const [surface, setSurface] = useState<Surface>('popover');
+  const [popoverVisible, setPopoverVisible] = useState(true);
   const [currentVideo, setCurrentVideo] = useState<VideoInfo | null>(null);
   const [subtitleCues, setSubtitleCues] = useState<SubtitleCue[]>([]);
   const [displayMode] = useState<DisplayMode>('word-segmented');
-  const [stealthMode, setStealthMode] = useState<StealthModeType>('normal');
   const [isClickThrough, setIsClickThrough] = useState(false);
   const [settingsOpen, setSettingsOpen] = useState(false);
   const [videoLoading, setVideoLoading] = useState(false);
-  const [subtitleLoading, setSubtitleLoading] = useState(false);
+  const [subtitleLoading] = useState(false);
   const [videoSrc, setVideoSrc] = useState<string | null>(null);
+  const [duration, setDuration] = useState(0);
+  const [isPlaying, setIsPlaying] = useState(false);
 
   const { currentTime, activeCueIndex } = useVideoSync({
     cues: subtitleCues,
@@ -63,14 +76,14 @@ function AppContent() {
   }, [progress.loadVideoList]);
 
   useEffect(() => {
-    if (currentView === 'player' && currentVideo) {
+    if (surface !== 'popover' && currentVideo) {
       progress.loadProgress(currentVideo.id);
       progress.loadLoops(currentVideo.id);
     }
-  }, [currentView, currentVideo, progress.loadProgress, progress.loadLoops]);
+  }, [surface, currentVideo, progress.loadProgress, progress.loadLoops]);
 
   useEffect(() => {
-    if (currentView !== 'player' || !currentVideo) return;
+    if (surface === 'popover' || !currentVideo) return;
 
     const interval = setInterval(() => {
       const time = playerRef.current?.getCurrentTime() ?? 0;
@@ -80,7 +93,47 @@ function AppContent() {
     }, 5000);
 
     return () => clearInterval(interval);
-  }, [currentView, currentVideo, progress.saveProgress, playbackRate.currentRate]);
+  }, [surface, currentVideo, progress.saveProgress, playbackRate.currentRate]);
+
+  // Track play state from the underlying video element so the popover and
+  // now-playing strip can mirror it in real time.
+  useEffect(() => {
+    const video = videoElementRef.current;
+    if (!video) return;
+    const handlePlay = () => setIsPlaying(true);
+    const handlePause = () => setIsPlaying(false);
+    const handleDurationChange = () => setDuration(video.duration || 0);
+    video.addEventListener('play', handlePlay);
+    video.addEventListener('pause', handlePause);
+    video.addEventListener('durationchange', handleDurationChange);
+    return () => {
+      video.removeEventListener('play', handlePlay);
+      video.removeEventListener('pause', handlePause);
+      video.removeEventListener('durationchange', handleDurationChange);
+    };
+  }, [videoSrc]);
+
+  // Apply window-level decoration + always-on-top once on mount. Mini and
+  // subtitle-bar transitions still rely on StealthMode for setSize.
+  useEffect(() => {
+    const win = getCurrentWindow();
+    win.setDecorations(false).catch(() => {});
+    win.setAlwaysOnTop(true).catch(() => {});
+  }, []);
+
+  // Resize the OS window when leaving the popover surface for a player
+  // surface (mini or subtitle-bar). StealthMode also calls setSize, but it
+  // mounts only when surface !== 'popover', so the first transition needs
+  // an explicit call here too.
+  useEffect(() => {
+    if (surface === 'popover') return;
+    const size = SURFACE_SIZES[surface];
+    getCurrentWindow()
+      .setSize(new LogicalSize(size.width, size.height))
+      .catch((err) => {
+        console.error('[App] failed to set surface size:', err);
+      });
+  }, [surface]);
 
   const handleImportVideo = useCallback(async () => {
     try {
@@ -102,47 +155,30 @@ function AppContent() {
     }
   }, []);
 
-  const handleImportSubtitle = useCallback(async () => {
-    try {
-      setSubtitleLoading(true);
-      const selected = await open({
-        multiple: false,
-        filters: [{ name: 'Subtitle Files', extensions: ['srt', 'ass'] }],
-      });
-
-      if (selected) {
-        const src = await convertFileSrc(selected);
-        const response = await fetch(src);
-        const content = await response.text();
-        const format = detectSubtitleFormat(content);
-
-        if (format) {
-          const cues = parseSubtitle(content, format);
-          setSubtitleCues(cues);
-        }
-      }
-    } catch (err) {
-      console.error('Failed to load subtitle:', err);
-    } finally {
-      setSubtitleLoading(false);
-    }
+  const launchSurface = useCallback((target: PopoverSurface) => {
+    setSurface(target);
+    setPopoverVisible(false);
   }, []);
 
-  const handleVideoSelect = useCallback((video: VideoInfo) => {
-    setCurrentVideo(video);
-    setVideoSrc(null);
-    setSubtitleCues([]);
-    setCurrentView('player');
-  }, []);
+  const handleVideoSelect = useCallback(
+    (video: VideoInfo) => {
+      setCurrentVideo(video);
+      setVideoSrc(null);
+      setSubtitleCues([]);
+      launchSurface('mini');
+    },
+    [launchSurface],
+  );
 
-  const handleBackToHome = useCallback(() => {
-    setCurrentView('home');
-    setVideoSrc(null);
-    setSubtitleCues([]);
-    setCurrentVideo(null);
-    analysis.closeAnalysis();
-    abLoop.clearLoop();
-  }, [analysis.closeAnalysis, abLoop.clearLoop]);
+  const togglePopover = useCallback(() => {
+    setPopoverVisible((v) => !v);
+    // Calling the Rust toggle keeps OS-window visibility in sync with the
+    // React-side animated mount. The frontend never tries to drive
+    // setVisible on the window directly.
+    invoke('toggle_popover').catch((err) => {
+      console.error('[App] toggle_popover invoke failed:', err);
+    });
+  }, []);
 
   const handleWordClick = useCallback(
     (word: string, cue: SubtitleCue) => {
@@ -151,16 +187,37 @@ function AppContent() {
     [analysis.analyzeWord, subtitleCues],
   );
 
-  const cycleStealthMode = useCallback(() => {
-    const modes: StealthModeType[] = ['normal', 'mini', 'subtitle-bar'];
-    const currentIndex = modes.indexOf(stealthMode);
-    const nextIndex = (currentIndex + 1) % modes.length;
-    setStealthMode(modes[nextIndex]);
-  }, [stealthMode]);
+  const cyclePlayerSurface = useCallback(() => {
+    setSurface((prev) => {
+      if (prev === 'popover') return 'mini';
+      return prev === 'mini' ? 'subtitle-bar' : 'mini';
+    });
+  }, []);
 
   const toggleClickThrough = useCallback(() => {
     setIsClickThrough((prev) => !prev);
   }, []);
+
+  const advanceABLoop = useCallback(() => {
+    switch (abLoop.status) {
+      case 'idle':
+        abLoop.setAPoint(videoElementRef.current?.currentTime ?? 0);
+        break;
+      case 'a_set':
+        abLoop.setBPoint(videoElementRef.current?.currentTime ?? 0);
+        break;
+      case 'ab_set':
+        abLoop.startLoop();
+        break;
+      case 'looping':
+        abLoop.stopLoop();
+        break;
+    }
+  }, [abLoop]);
+
+  const cycleSpeed = useCallback(() => {
+    playbackRate.increaseSpeed();
+  }, [playbackRate]);
 
   const shortcutCallbacks: ShortcutCallbacks = {
     onPlayPause: useCallback(() => {
@@ -245,7 +302,7 @@ function AppContent() {
       }
     }, [analysis, settingsOpen]),
 
-    onToggleStealth: cycleStealthMode,
+    onToggleStealth: cyclePlayerSurface,
 
     onToggleClickThrough: toggleClickThrough,
 
@@ -255,6 +312,52 @@ function AppContent() {
   };
 
   const { osdMessage } = useKeyboardShortcuts(shortcutCallbacks);
+
+  useGlobalShortcutEvents({
+    callbacks: shortcutCallbacks,
+    onTogglePopover: togglePopover,
+  });
+
+  // Tray + global events that drive surface/popover state.
+  useEffect(() => {
+    const unlisteners: UnlistenFn[] = [];
+    let cancelled = false;
+    const subscribe = async () => {
+      const pairs: Array<[string, () => void]> = [
+        ['tray://toggle-popover', () => setPopoverVisible((v) => !v)],
+        ['tray://show-popover', () => setPopoverVisible(true)],
+        ['tray://surface-mini', () => launchSurface('mini')],
+        ['tray://surface-subtitle-bar', () => launchSurface('subtitle-bar')],
+        ['tray://open-settings', () => setSettingsOpen(true)],
+      ];
+      for (const [name, handler] of pairs) {
+        const unlisten = await listen(name, handler);
+        if (cancelled) {
+          unlisten();
+        } else {
+          unlisteners.push(unlisten);
+        }
+      }
+      const visibilityUnlisten = await listen<boolean>(
+        'popover://visibility-changed',
+        (event) => {
+          setPopoverVisible(event.payload);
+        },
+      );
+      if (cancelled) {
+        visibilityUnlisten();
+      } else {
+        unlisteners.push(visibilityUnlisten);
+      }
+    };
+    subscribe().catch((err) => {
+      console.error('[App] tray subscription failed:', err);
+    });
+    return () => {
+      cancelled = true;
+      for (const fn of unlisteners) fn();
+    };
+  }, [launchSurface]);
 
   const renderOsd = () => {
     const messages = [osdMessage, abLoop.osdMessage, playbackRate.osdMessage].filter(
@@ -268,162 +371,125 @@ function AppContent() {
     );
   };
 
-  const renderHome = () => (
-    <div style={styles.homeContainer} data-testid="home-page">
-      <div style={styles.homeHeader}>
-        <h1 style={styles.homeTitle}>JoJo Listen</h1>
-        <p style={styles.homeSubtitle}>Language learning through video immersion</p>
-      </div>
-
-      <div style={styles.homeActions}>
-        <button style={styles.importButton} onClick={handleImportVideo} data-testid="import-video-button">
-          <FolderOpen weight="regular" size={16} /> Import Video
-        </button>
-        <button
-          style={styles.importButton}
-          onClick={handleImportSubtitle}
-          disabled={!videoSrc}
-          data-testid="import-subtitle-button"
-        >
-          <FileText weight="regular" size={16} /> Import Subtitle
-        </button>
-      </div>
-
-      {videoLoading && <LoadingSpinner message="Loading video..." />}
-
-      {videoSrc && (
-        <div style={styles.playerSection} data-testid="player-section">
-          <VideoPlayer ref={playerRef} />
-          <button style={styles.backButton} onClick={handleBackToHome} data-testid="back-home-button">
-            <ArrowLeft weight="regular" size={16} /> Back to Library
-          </button>
-        </div>
-      )}
-
-      <div style={styles.videoList} data-testid="video-list">
-        <h2 style={styles.sectionTitle}>Library</h2>
-        {progress.videoList.length === 0 ? (
-          <p style={styles.emptyMessage}>No videos yet. Import a video to get started.</p>
-        ) : (
-          progress.videoList.map((video) => (
-            <div
-              key={video.id}
-              style={styles.videoCard}
-              onClick={() => handleVideoSelect(video)}
-              data-testid={`video-card-${video.id}`}
-            >
-              <div style={styles.videoCardInfo}>
-                <span style={styles.videoFileName}>{video.fileName}</span>
-                <span style={styles.videoMeta}>
-                  Watched {video.watchCount}x · {video.progressPercent}% complete
-                </span>
-              </div>
-              {video.lastWatchedAt && (
-                <span style={styles.videoDate}>
-                  Last: {new Date(video.lastWatchedAt).toLocaleDateString()}
-                </span>
-              )}
-            </div>
-          ))
-        )}
-      </div>
-    </div>
-  );
-
-  const renderPlayer = () => (
-    <div style={styles.playerContainer} data-testid="player-page">
-      {renderOsd()}
-
-      <StealthMode
-        currentMode={stealthMode}
-        onModeChange={setStealthMode}
-        isClickThrough={isClickThrough}
-        onToggleClickThrough={toggleClickThrough}
-        subtitleContent={
-          subtitleCues.length > 0 ? (
-            <SubtitleRenderer
-              cues={subtitleCues}
-              activeCueIndex={activeCueIndex}
-              currentTime={currentTime}
-              displayMode={displayMode}
-              onWordClick={handleWordClick}
-            />
-          ) : undefined
-        }
-      >
-        <div style={styles.playerWrapper}>
-          <div style={styles.playerTopBar}>
-            <button
-              style={styles.iconButton}
-              onClick={handleBackToHome}
-              data-testid="back-home-button-player"
-              aria-label="Back to library"
-            >
-              <ArrowLeft weight="regular" size={16} />
-            </button>
-            <span style={styles.playerTitle}>{currentVideo?.fileName ?? 'Player'}</span>
-            <div style={styles.playerTopBarActions}>
-              <button
-                style={styles.iconButton}
-                onClick={handleImportVideo}
-                data-testid="import-video-player"
-                aria-label="Import video"
-              >
-                <FolderOpen weight="regular" size={16} />
-              </button>
-              <button
-                style={styles.iconButton}
-                onClick={handleImportSubtitle}
-                data-testid="import-subtitle-player"
-                aria-label="Import subtitle"
-              >
-                <FileText weight="regular" size={16} />
-              </button>
-            </div>
-          </div>
-
-          <VideoPlayer ref={playerRef} />
-
-          {subtitleLoading && <LoadingSpinner message="Loading subtitles..." />}
-
-          {abLoop.status !== 'idle' && (
-            <div style={styles.abLoopIndicator} data-testid="ab-loop-indicator">
-              {abLoop.status === 'a_set' && `A: ${abLoop.aTime?.toFixed(1)}s`}
-              {abLoop.status === 'ab_set' && `A: ${abLoop.aTime?.toFixed(1)}s → B: ${abLoop.bTime?.toFixed(1)}s`}
-              {abLoop.status === 'looping' && (
-                <>
-                  <Repeat weight="regular" size={16} /> {`A: ${abLoop.aTime?.toFixed(1)}s → B: ${abLoop.bTime?.toFixed(1)}s`}
-                </>
-              )}
-            </div>
-          )}
-
-          <div style={styles.playbackRateIndicator} data-testid="playback-rate-indicator">
-            {playbackRate.currentRate}x
-          </div>
-        </div>
-      </StealthMode>
-
-      {(analysis.analysisResponse || analysis.isLoading || analysis.error) && (
-        <AnalysisCard
-          response={analysis.analysisResponse}
-          isLoading={analysis.isLoading}
-          error={analysis.error}
-          onClose={analysis.closeAnalysis}
-          onRetry={analysis.retry}
+  const renderPopoverLayer = () => (
+    <AnimatePresence>
+      {popoverVisible && surface === 'popover' && (
+        <Popover
+          currentVideo={currentVideo}
+          videoList={progress.videoList}
+          surface={surface === 'popover' ? 'mini' : surface}
+          isPlaying={isPlaying}
+          currentTime={currentTime}
+          duration={duration}
+          onImportVideo={handleImportVideo}
+          onVideoSelect={handleVideoSelect}
+          onLaunchSurface={launchSurface}
+          onOpenSettings={() => setSettingsOpen(true)}
+          onPlayPause={shortcutCallbacks.onPlayPause}
+          onPrevSub={shortcutCallbacks.onPreviousSubtitle}
+          onNextSub={shortcutCallbacks.onNextSubtitle}
+          abLoopStatus={abLoop.status}
+          abLoopATime={abLoop.aTime}
+          abLoopBTime={abLoop.bTime}
+          onABLoopAdvance={advanceABLoop}
+          playbackRate={playbackRate.currentRate}
+          onCycleSpeed={cycleSpeed}
         />
       )}
-
-      <SettingsPanel
-        isOpen={settingsOpen}
-        onClose={() => setSettingsOpen(false)}
-      />
-    </div>
+    </AnimatePresence>
   );
+
+  const renderPlayer = () => {
+    if (surface === 'popover') return null;
+    return (
+      <div style={styles.playerContainer} data-testid="player-page">
+        {renderOsd()}
+
+        <StealthMode
+          currentMode={surface}
+          onModeChange={(m) => {
+            if (m === 'normal') {
+              setSurface('popover');
+              setPopoverVisible(true);
+            } else {
+              setSurface(m);
+            }
+          }}
+          isClickThrough={isClickThrough}
+          onToggleClickThrough={toggleClickThrough}
+          subtitleContent={
+            subtitleCues.length > 0 ? (
+              <SubtitleRenderer
+                cues={subtitleCues}
+                activeCueIndex={activeCueIndex}
+                currentTime={currentTime}
+                displayMode={displayMode}
+                onWordClick={handleWordClick}
+              />
+            ) : undefined
+          }
+        >
+          <div style={styles.playerWrapper}>
+            <VideoPlayer ref={playerRef} />
+
+            {videoLoading && <LoadingSpinner message="Loading video..." />}
+            {subtitleLoading && <LoadingSpinner message="Loading subtitles..." />}
+
+            {abLoop.status !== 'idle' && (
+              <div style={styles.abLoopIndicator} data-testid="ab-loop-indicator">
+                {abLoop.status === 'a_set' && `A: ${abLoop.aTime?.toFixed(1)}s`}
+                {abLoop.status === 'ab_set' &&
+                  `A: ${abLoop.aTime?.toFixed(1)}s → B: ${abLoop.bTime?.toFixed(1)}s`}
+                {abLoop.status === 'looping' && (
+                  <>
+                    <Repeat weight="regular" size={16} />{' '}
+                    {`A: ${abLoop.aTime?.toFixed(1)}s → B: ${abLoop.bTime?.toFixed(1)}s`}
+                  </>
+                )}
+              </div>
+            )}
+
+            <div style={styles.playbackRateIndicator} data-testid="playback-rate-indicator">
+              {playbackRate.currentRate}x
+            </div>
+          </div>
+        </StealthMode>
+
+        {(analysis.analysisResponse || analysis.isLoading || analysis.error) && (
+          <AnalysisCard
+            response={analysis.analysisResponse}
+            isLoading={analysis.isLoading}
+            error={analysis.error}
+            onClose={analysis.closeAnalysis}
+            onRetry={analysis.retry}
+          />
+        )}
+
+        <SettingsPanel isOpen={settingsOpen} onClose={() => setSettingsOpen(false)} />
+      </div>
+    );
+  };
+
+  // Bind the bare <video> element to videoElementRef whenever the player
+  // surface mounts/unmounts a new VideoPlayer. The dependency array avoids
+  // the (small) cost of querying the DOM on every render.
+  useEffect(() => {
+    if (surface === 'popover') {
+      videoElementRef.current = null;
+      return;
+    }
+    const video = document.querySelector<HTMLVideoElement>('video');
+    if (video) {
+      videoElementRef.current = video;
+    }
+  }, [surface, videoSrc]);
 
   return (
     <div style={styles.appRoot} data-testid="app-root">
-      {currentView === 'home' ? renderHome() : renderPlayer()}
+      {surface === 'popover' ? renderPopoverLayer() : renderPlayer()}
+      {surface === 'popover' && settingsOpen && (
+        <SettingsPanel isOpen={settingsOpen} onClose={() => setSettingsOpen(false)} />
+      )}
     </div>
   );
 }
@@ -434,9 +500,10 @@ function GlobalErrorHandler({ children }: { children: ReactNode }) {
   useEffect(() => {
     const handleUnhandledRejection = (event: PromiseRejectionEvent) => {
       console.error('[GlobalErrorHandler] Unhandled promise rejection:', event.reason);
-      const message = event.reason instanceof Error
-        ? event.reason.message
-        : String(event.reason ?? 'An unexpected error occurred');
+      const message =
+        event.reason instanceof Error
+          ? event.reason.message
+          : String(event.reason ?? 'An unexpected error occurred');
       addToast('error', `Unexpected error: ${message}`);
       event.preventDefault();
     };
@@ -466,103 +533,9 @@ function App() {
 
 const styles: Record<string, React.CSSProperties> = {
   appRoot: {
-    minHeight: '100vh',
-    backgroundColor: 'var(--bg-primary)',
+    width: '100%',
+    height: '100vh',
     color: 'var(--text-primary)',
-  },
-  homeContainer: {
-    maxWidth: '800px',
-    margin: '0 auto',
-    padding: '24px',
-  },
-  homeHeader: {
-    textAlign: 'center',
-    marginBottom: '32px',
-  },
-  homeTitle: {
-    fontSize: '28px',
-    fontWeight: 700,
-    color: 'var(--text-primary)',
-    margin: '0 0 8px 0',
-  },
-  homeSubtitle: {
-    fontSize: '14px',
-    color: 'var(--text-secondary)',
-    margin: 0,
-  },
-  homeActions: {
-    display: 'flex',
-    gap: '12px',
-    justifyContent: 'center',
-    marginBottom: '24px',
-  },
-  importButton: {
-    padding: '10px 20px',
-    borderRadius: '8px',
-    border: '1px solid var(--border)',
-    backgroundColor: 'var(--input-bg)',
-    color: 'var(--text-primary)',
-    fontSize: '14px',
-    cursor: 'pointer',
-    transition: 'background-color 200ms ease',
-  },
-  playerSection: {
-    marginBottom: '24px',
-  },
-  backButton: {
-    padding: '8px 16px',
-    borderRadius: '6px',
-    border: '1px solid var(--border)',
-    backgroundColor: 'transparent',
-    color: 'var(--text-secondary)',
-    fontSize: '13px',
-    cursor: 'pointer',
-    marginTop: '12px',
-  },
-  videoList: {
-    marginTop: '24px',
-  },
-  sectionTitle: {
-    fontSize: '18px',
-    fontWeight: 600,
-    color: 'var(--text-primary)',
-    marginBottom: '12px',
-  },
-  emptyMessage: {
-    color: 'var(--text-muted)',
-    fontSize: '14px',
-    textAlign: 'center',
-    padding: '24px',
-  },
-  videoCard: {
-    display: 'flex',
-    justifyContent: 'space-between',
-    alignItems: 'center',
-    padding: '12px 16px',
-    backgroundColor: 'var(--input-bg)',
-    borderRadius: '8px',
-    border: '1px solid var(--border)',
-    marginBottom: '8px',
-    cursor: 'pointer',
-    transition: 'background-color 200ms ease',
-  },
-  videoCardInfo: {
-    display: 'flex',
-    flexDirection: 'column',
-    gap: '4px',
-  },
-  videoFileName: {
-    fontSize: '14px',
-    fontWeight: 500,
-    color: 'var(--text-primary)',
-  },
-  videoMeta: {
-    fontSize: '12px',
-    color: 'var(--text-secondary)',
-  },
-  videoDate: {
-    fontSize: '12px',
-    color: 'var(--text-muted)',
   },
   playerContainer: {
     position: 'relative',
@@ -575,48 +548,16 @@ const styles: Record<string, React.CSSProperties> = {
     flexDirection: 'column',
     height: '100%',
   },
-  playerTopBar: {
-    display: 'flex',
-    alignItems: 'center',
-    justifyContent: 'space-between',
-    padding: '8px 12px',
-    backgroundColor: 'var(--bg-secondary)',
-    borderBottom: '1px solid var(--border)',
-  },
-  playerTitle: {
-    fontSize: '14px',
-    fontWeight: 500,
-    color: 'var(--text-primary)',
-    flex: 1,
-    textAlign: 'center',
-    overflow: 'hidden',
-    textOverflow: 'ellipsis',
-    whiteSpace: 'nowrap',
-  },
-  playerTopBarActions: {
-    display: 'flex',
-    gap: '8px',
-  },
-  iconButton: {
-    padding: '6px 10px',
-    borderRadius: '6px',
-    border: '1px solid var(--border)',
-    backgroundColor: 'transparent',
-    color: 'var(--text-primary)',
-    fontSize: '14px',
-    cursor: 'pointer',
-    transition: 'background-color 200ms ease',
-  },
   osd: {
     position: 'fixed',
     top: '20px',
     left: '50%',
     transform: 'translateX(-50%)',
     padding: '8px 20px',
-    backgroundColor: 'rgba(0, 0, 0, 0.8)',
-    color: '#ffffff',
-    borderRadius: '20px',
-    fontSize: '14px',
+    backgroundColor: 'var(--overlay)',
+    color: 'var(--text-primary)',
+    borderRadius: 'var(--radius-pill)',
+    fontSize: 'var(--font-size-md)',
     fontWeight: 500,
     zIndex: 300,
     pointerEvents: 'none',
@@ -626,10 +567,10 @@ const styles: Record<string, React.CSSProperties> = {
     bottom: '80px',
     left: '12px',
     padding: '4px 12px',
-    backgroundColor: 'rgba(108, 99, 255, 0.2)',
+    border: '1px solid var(--border)',
     color: 'var(--accent)',
-    borderRadius: '12px',
-    fontSize: '12px',
+    borderRadius: 'var(--radius-pill)',
+    fontSize: 'var(--font-size-sm)',
     fontWeight: 500,
   },
   playbackRateIndicator: {
@@ -637,10 +578,11 @@ const styles: Record<string, React.CSSProperties> = {
     bottom: '80px',
     right: '12px',
     padding: '4px 12px',
-    backgroundColor: 'rgba(0, 0, 0, 0.6)',
-    color: '#ffffff',
-    borderRadius: '12px',
-    fontSize: '12px',
+    backgroundColor: 'var(--overlay)',
+    color: 'var(--text-primary)',
+    borderRadius: 'var(--radius-pill)',
+    fontSize: 'var(--font-size-sm)',
+    fontFamily: 'var(--font-mono)',
     fontWeight: 500,
   },
 };
