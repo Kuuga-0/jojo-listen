@@ -9,7 +9,7 @@ import { Repeat } from '@phosphor-icons/react';
 import { VideoPlayer, type VideoPlayerHandle } from './components/VideoPlayer';
 import { SubtitleRenderer, type DisplayMode } from './components/SubtitleRenderer';
 import { AnalysisCard } from './components/AnalysisCard';
-import { StealthMode } from './components/StealthMode';
+import { PlayerSurface } from './components/PlayerSurface';
 import { Popover, type PopoverSurface } from './components/Popover';
 import { SettingsPanel } from './components/SettingsPanel';
 import { ErrorBoundary } from './components/ErrorBoundary';
@@ -113,8 +113,9 @@ function AppContent() {
     };
   }, [videoSrc]);
 
-  // Apply window-level decoration + always-on-top once on mount. Mini and
-  // subtitle-bar transitions still rely on StealthMode for setSize.
+  // App owns all OS-window calls. All three surfaces are borderless and
+  // always-on-top; only setSize changes per surface. PlayerSurface itself
+  // is a pure presentational component.
   useEffect(() => {
     const win = getCurrentWindow();
     win.setDecorations(false).catch(() => {});
@@ -122,9 +123,7 @@ function AppContent() {
   }, []);
 
   // Resize the OS window when leaving the popover surface for a player
-  // surface (mini or subtitle-bar). StealthMode also calls setSize, but it
-  // mounts only when surface !== 'popover', so the first transition needs
-  // an explicit call here too.
+  // surface (mini or subtitle-bar).
   useEffect(() => {
     if (surface === 'popover') return;
     const size = SURFACE_SIZES[surface];
@@ -405,18 +404,9 @@ function AppContent() {
       <div style={styles.playerContainer} data-testid="player-page">
         {renderOsd()}
 
-        <StealthMode
-          currentMode={surface}
-          onModeChange={(m) => {
-            if (m === 'normal') {
-              setSurface('popover');
-              setPopoverVisible(true);
-            } else {
-              setSurface(m);
-            }
-          }}
+        <PlayerSurface
+          surface={surface}
           isClickThrough={isClickThrough}
-          onToggleClickThrough={toggleClickThrough}
           subtitleContent={
             subtitleCues.length > 0 ? (
               <SubtitleRenderer
@@ -453,7 +443,7 @@ function AppContent() {
               {playbackRate.currentRate}x
             </div>
           </div>
-        </StealthMode>
+        </PlayerSurface>
 
         {(analysis.analysisResponse || analysis.isLoading || analysis.error) && (
           <AnalysisCard
