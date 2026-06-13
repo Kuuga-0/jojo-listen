@@ -193,3 +193,37 @@ Populated frontend spec and recorded the final-audit task (e66d0c9); adopted Tre
 ### Next Steps
 
 - None - task complete
+
+
+## Session 5: Window chrome re-art-direction + Night-Glass design system
+
+**Date**: 2026-06-13
+**Task**: Window chrome re-art-direction + Night-Glass design system
+**Branch**: `task/window-chrome-redesign`
+
+### Summary
+
+Ran impeccable init + document to author PRODUCT.md and DESIGN.md (the 'Night-Glass Teleprompter' visual system) plus the .impeccable/design.json sidecar. Then re-art-directed all three window surfaces (popover, mini, subtitle-bar) to that system via trellis-implement + trellis-check: iris-reserved-for-live-moment accent discipline, hairline progress textures (no card boxing), rim-lit floating glass, hover-reveal mini transport, display-size teleprompter subtitle line, global focus-visible ring, dual-path reduced motion, additive tokens. Captured the enforcing code conventions into frontend/component-guidelines.md. 534 tests pass, tsc clean, vite build ok.
+
+### Main Changes
+
+(Add details)
+
+### Git Commits
+
+| Hash | Message |
+|------|---------|
+| `4140120` | (see git log) |
+| `032b62c` | (see git log) |
+
+### Testing
+
+- [OK] (Add test results)
+
+### Status
+
+[OK] **Completed**
+
+### Next Steps
+
+- None - task complete
