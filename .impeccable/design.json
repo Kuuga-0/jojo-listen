@@ -1,0 +1,226 @@
+{
+  "schemaVersion": 2,
+  "generatedAt": "2026-06-13T00:00:00Z",
+  "title": "Design System: JoJo Listen",
+  "extensions": {
+    "colorMeta": {
+      "iris": {
+        "role": "primary",
+        "displayName": "Iris",
+        "canonical": "#6c63ff",
+        "tonalRamp": [
+          "oklch(0.22 0.10 278)",
+          "oklch(0.31 0.14 278)",
+          "oklch(0.40 0.17 278)",
+          "oklch(0.49 0.19 278)",
+          "oklch(0.58 0.20 278)",
+          "oklch(0.69 0.16 278)",
+          "oklch(0.80 0.10 278)",
+          "oklch(0.91 0.05 278)"
+        ]
+      },
+      "iris-soft": {
+        "role": "primary",
+        "displayName": "Iris Soft",
+        "canonical": "rgba(108, 99, 255, 0.3)",
+        "tonalRamp": []
+      },
+      "night-base": {
+        "role": "neutral",
+        "displayName": "Night Base",
+        "canonical": "rgba(20, 20, 30, 0.85)",
+        "tonalRamp": [
+          "oklch(0.16 0.012 280)",
+          "oklch(0.22 0.013 280)",
+          "oklch(0.30 0.013 280)",
+          "oklch(0.40 0.012 280)",
+          "oklch(0.52 0.010 280)",
+          "oklch(0.66 0.008 280)",
+          "oklch(0.80 0.006 280)",
+          "oklch(0.93 0.004 280)"
+        ]
+      },
+      "night-raised": {
+        "role": "neutral",
+        "displayName": "Night Raised",
+        "canonical": "rgba(30, 30, 45, 0.9)",
+        "tonalRamp": []
+      },
+      "night-panel": {
+        "role": "neutral",
+        "displayName": "Night Panel",
+        "canonical": "rgba(40, 40, 55, 0.95)",
+        "tonalRamp": []
+      },
+      "ink": {
+        "role": "neutral",
+        "displayName": "Ink",
+        "canonical": "#e8e8f0",
+        "tonalRamp": [
+          "oklch(0.18 0.008 285)",
+          "oklch(0.30 0.008 285)",
+          "oklch(0.43 0.008 285)",
+          "oklch(0.55 0.010 285)",
+          "oklch(0.66 0.012 285)",
+          "oklch(0.78 0.010 285)",
+          "oklch(0.88 0.008 285)",
+          "oklch(0.94 0.006 285)"
+        ]
+      },
+      "ink-muted": {
+        "role": "neutral",
+        "displayName": "Ink Muted",
+        "canonical": "#a0a0b0",
+        "tonalRamp": []
+      },
+      "ink-faint": {
+        "role": "neutral",
+        "displayName": "Ink Faint",
+        "canonical": "#666666",
+        "tonalRamp": []
+      },
+      "hairline": {
+        "role": "neutral",
+        "displayName": "Hairline",
+        "canonical": "rgba(255, 255, 255, 0.1)",
+        "tonalRamp": []
+      },
+      "glass-fill": {
+        "role": "neutral",
+        "displayName": "Glass Fill",
+        "canonical": "rgba(255, 255, 255, 0.05)",
+        "tonalRamp": []
+      },
+      "error": { "role": "tertiary", "displayName": "Error Red", "canonical": "#f87171", "tonalRamp": [] },
+      "success": { "role": "tertiary", "displayName": "Success Green", "canonical": "#4ade80", "tonalRamp": [] },
+      "warning": { "role": "tertiary", "displayName": "Warning Amber", "canonical": "#fbbf24", "tonalRamp": [] }
+    },
+    "typographyMeta": {
+      "display": { "displayName": "Display", "purpose": "The active subtitle word in SubtitleRenderer — the brightest, largest type in the product." },
+      "headline": { "displayName": "Headline", "purpose": "The subtitle line in the subtitle-bar overlay surface." },
+      "title": { "displayName": "Title", "purpose": "Surface titles — 'JoJo Listen', settings headers." },
+      "body": { "displayName": "Body", "purpose": "Library row names, button labels, working interface text." },
+      "label": { "displayName": "Label", "purpose": "Uppercase tracked section markers like 'LIBRARY'. Used sparingly." },
+      "caption": { "displayName": "Caption", "purpose": "Pills, hints, secondary helper copy." },
+      "mono": { "displayName": "Mono", "purpose": "Ticking numerics only — playback rate, progress %, A–B timestamps." }
+    },
+    "shadows": [
+      { "name": "popover-lift", "value": "0 18px 60px rgba(0,0,0,0.42), inset 0 1px 0 rgba(255,255,255,0.04)", "purpose": "The floating popover: deep soft far-cast shadow + inset top rim-light on the glass edge." },
+      { "name": "card", "value": "0 8px 32px rgba(0,0,0,0.3)", "purpose": "Raised cards and the subtitle-bar overlay surface." },
+      { "name": "button", "value": "0 2px 8px rgba(0,0,0,0.2)", "purpose": "Rare control that must read as pressable off the glass." },
+      { "name": "blur-medium", "value": "backdrop-filter: blur(20px)", "purpose": "Raised panels — frosts the desktop behind a forward surface." },
+      { "name": "blur-large", "value": "backdrop-filter: blur(40px)", "purpose": "The popover surface — dissolves the desktop into soft color so controls read clearly." }
+    ],
+    "motion": [
+      { "name": "fast", "value": "120ms cubic-bezier(0.16, 1, 0.3, 1)", "purpose": "Hover/focus background and border shifts (ease-out-expo)." },
+      { "name": "base", "value": "200ms cubic-bezier(0.16, 1, 0.3, 1)", "purpose": "Standard state transitions." },
+      { "name": "slow", "value": "320ms cubic-bezier(0.16, 1, 0.3, 1)", "purpose": "Larger surface transitions." },
+      { "name": "spring-popover", "value": "spring(stiffness 420, damping 32)", "purpose": "Popover scale-in from top-center." },
+      { "name": "spring-strip", "value": "spring(stiffness 380, damping 32)", "purpose": "Now-playing strip and transport entrances." },
+      { "name": "reduced-motion", "value": "120ms linear (opacity only; scale dropped)", "purpose": "The prefers-reduced-motion path that replaces every spring." }
+    ]
+  },
+  "components": [
+    {
+      "name": "Primary Button",
+      "kind": "button",
+      "refersTo": "button-primary",
+      "description": "The 'Import video' action — a faint frosted pane, not a saturated CTA.",
+      "html": "<button class=\"ds-btn-primary\"><svg viewBox=\"0 0 256 256\" width=\"16\" height=\"16\" fill=\"currentColor\" aria-hidden=\"true\"><path d=\"M216 72h-84.7l-27.3-27.3A15.9 15.9 0 0 0 92.7 40H40a16 16 0 0 0-16 16v144a16 16 0 0 0 16 16h176a16 16 0 0 0 16-16V88a16 16 0 0 0-16-16Z\"></path></svg><span>Import video</span></button>",
+      "css": ".ds-btn-primary { display: inline-flex; align-items: center; gap: 8px; height: 32px; padding: 0 12px; background: rgba(255,255,255,0.05); border: 1px solid rgba(255,255,255,0.1); border-radius: 8px; color: #e8e8f0; font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif; font-size: 14px; font-weight: 500; cursor: pointer; transition: background-color 120ms cubic-bezier(0.16,1,0.3,1); } .ds-btn-primary:hover { background: rgba(30,30,45,0.9); } .ds-btn-primary:focus-visible { outline: 2px solid #6c63ff; outline-offset: 2px; }"
+    },
+    {
+      "name": "Secondary Pill",
+      "kind": "chip",
+      "refersTo": "pill-secondary",
+      "description": "Surface launcher ('Mini' / 'Subtitle bar') — weightless, fully-rounded, border-only.",
+      "html": "<button class=\"ds-pill\">Mini</button><button class=\"ds-pill\" disabled>Subtitle bar</button>",
+      "css": ".ds-pill { height: 28px; padding: 0 12px; background: transparent; border: 1px solid rgba(255,255,255,0.1); border-radius: 999px; color: #e8e8f0; font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif; font-size: 12px; cursor: pointer; transition: border-color 120ms cubic-bezier(0.16,1,0.3,1); margin-right: 8px; } .ds-pill:hover:not(:disabled) { border-color: rgba(255,255,255,0.28); } .ds-pill:focus-visible { outline: 2px solid #6c63ff; outline-offset: 2px; } .ds-pill:disabled { color: #666666; opacity: 0.6; cursor: not-allowed; }"
+    },
+    {
+      "name": "Icon Button",
+      "kind": "button",
+      "refersTo": "icon-button",
+      "description": "28x28 transparent icon control — collapse, settings gear, back. Fill appears on hover.",
+      "html": "<button class=\"ds-icon-btn\" aria-label=\"Settings\"><svg viewBox=\"0 0 256 256\" width=\"16\" height=\"16\" fill=\"currentColor\" aria-hidden=\"true\"><path d=\"M128 80a48 48 0 1 0 48 48 48 48 0 0 0-48-48Zm0 72a24 24 0 1 1 24-24 24 24 0 0 1-24 24Z\"></path><path d=\"M229.3 145.3a101.7 101.7 0 0 0 0-34.6l18.4-14.3a12 12 0 0 0 2.8-15.3l-20-34.6a12 12 0 0 0-14.6-5.2l-21.6 8.7a102.6 102.6 0 0 0-30-17.3l-3.3-23a12 12 0 0 0-11.9-10.2h-40a12 12 0 0 0-11.9 10.2l-3.3 23a102.6 102.6 0 0 0-30 17.3l-21.6-8.7a12 12 0 0 0-14.6 5.2l-20 34.6a12 12 0 0 0 2.8 15.3l18.4 14.3a101.7 101.7 0 0 0 0 34.6L6.7 159.6a12 12 0 0 0-2.8 15.3l20 34.6a12 12 0 0 0 14.6 5.2l21.6-8.7a102.6 102.6 0 0 0 30 17.3l3.3 23a12 12 0 0 0 11.9 10.2h40a12 12 0 0 0 11.9-10.2l3.3-23a102.6 102.6 0 0 0 30-17.3l21.6 8.7a12 12 0 0 0 14.6-5.2l20-34.6a12 12 0 0 0-2.8-15.3Z\" opacity=\"0\"></path></svg></button>",
+      "css": ".ds-icon-btn { width: 28px; height: 28px; display: inline-flex; align-items: center; justify-content: center; padding: 0; background: transparent; border: none; border-radius: 4px; color: #e8e8f0; cursor: pointer; transition: background-color 120ms cubic-bezier(0.16,1,0.3,1); } .ds-icon-btn:hover { background: rgba(255,255,255,0.08); } .ds-icon-btn:focus-visible { outline: 2px solid #6c63ff; outline-offset: 2px; }"
+    },
+    {
+      "name": "Input Field",
+      "kind": "input",
+      "refersTo": "input-field",
+      "description": "Settings text field — faint glass fill, hairline border, border shift on focus.",
+      "html": "<input class=\"ds-input\" type=\"text\" placeholder=\"https://api.example.com/v1\" />",
+      "css": ".ds-input { width: 220px; padding: 8px 10px; background: rgba(255,255,255,0.05); border: 1px solid rgba(255,255,255,0.1); border-radius: 8px; color: #e8e8f0; font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif; font-size: 12px; outline: none; box-sizing: border-box; transition: border-color 120ms cubic-bezier(0.16,1,0.3,1); } .ds-input::placeholder { color: #a0a0b0; } .ds-input:focus { border-color: #6c63ff; box-shadow: 0 0 0 2px rgba(108,99,255,0.3); }"
+    },
+    {
+      "name": "Library Row",
+      "kind": "custom",
+      "refersTo": "library-row",
+      "description": "A row in the library ledger — name brightens on hover, mono meta right-aligned, hairline divider.",
+      "html": "<ul class=\"ds-lib\"><li><button class=\"ds-lib-row\"><span class=\"ds-lib-name\">Interview_Episode_12.mp4</span><span class=\"ds-lib-meta\">3 · 68%</span></button></li><li class=\"ds-lib-divided\"><button class=\"ds-lib-row\"><span class=\"ds-lib-name\">Documentary_Part2.mkv</span><span class=\"ds-lib-meta\">1 · 12%</span></button></li></ul>",
+      "css": ".ds-lib { list-style: none; margin: 0; padding: 0; width: 280px; } .ds-lib-divided { border-top: 1px solid rgba(255,255,255,0.1); } .ds-lib-row { display: flex; width: 100%; height: 36px; align-items: center; justify-content: space-between; background: transparent; border: none; padding: 8px 12px 8px 16px; color: #a0a0b0; font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif; font-size: 14px; cursor: pointer; text-align: left; transition: color 120ms cubic-bezier(0.16,1,0.3,1); } .ds-lib-row:hover .ds-lib-name { color: #e8e8f0; } .ds-lib-name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; flex: 1; margin-right: 8px; } .ds-lib-meta { font-family: ui-monospace, SFMono-Regular, 'SF Mono', Menlo, Consolas, monospace; font-size: 12px; color: #a0a0b0; flex-shrink: 0; }"
+    },
+    {
+      "name": "Section Label",
+      "kind": "custom",
+      "refersTo": "label",
+      "description": "Quiet uppercase divider label (the only tracked uppercase type in the system).",
+      "html": "<div class=\"ds-section-label\">Library</div>",
+      "css": ".ds-section-label { font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif; font-size: 12px; font-weight: 600; color: #666666; text-transform: uppercase; letter-spacing: 0.04em; }"
+    },
+    {
+      "name": "Active Subtitle Word",
+      "kind": "custom",
+      "refersTo": "display",
+      "description": "Signature interaction: the live word gets the only solid Iris fill in the system; words are clickable for LLM analysis.",
+      "html": "<div class=\"ds-sub\"><span class=\"ds-word\">She</span><span class=\"ds-word\">never</span><span class=\"ds-word ds-word-active\">expected</span><span class=\"ds-word\">it.</span></div>",
+      "css": ".ds-sub { display: flex; flex-wrap: wrap; justify-content: center; gap: 4px; padding: 16px; background: rgba(0,0,0,0.5); border-radius: 8px; } .ds-word { display: inline-block; padding: 2px 4px; font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif; font-size: 24px; line-height: 1.4; color: #e8e8f0; border-radius: 4px; cursor: pointer; transition: background-color 150ms ease, color 150ms ease; } .ds-word:hover { background: rgba(255,255,255,0.08); } .ds-word-active { background: #6c63ff; color: #e8e8f0; }"
+    },
+    {
+      "name": "Popover Surface",
+      "kind": "card",
+      "refersTo": "surface",
+      "description": "Signature container: 360-wide frosted floating panel with top-center notch and rim-lit lift.",
+      "html": "<div class=\"ds-popover\"><div class=\"ds-notch\"></div><header class=\"ds-popover-header\"><span class=\"ds-popover-title\">JoJo Listen</span></header><div class=\"ds-popover-body\">Library, import, settings live here.</div></div>",
+      "css": ".ds-popover { position: relative; width: 320px; background: rgba(20,20,30,0.85); backdrop-filter: blur(40px); -webkit-backdrop-filter: blur(40px); border: 1px solid rgba(255,255,255,0.1); border-radius: 16px; box-shadow: 0 18px 60px rgba(0,0,0,0.42), inset 0 1px 0 rgba(255,255,255,0.04); overflow: hidden; } .ds-notch { position: absolute; top: -6px; left: 50%; transform: translateX(-50%); width: 12px; height: 6px; background: rgba(20,20,30,0.85); clip-path: polygon(0 100%, 50% 0, 100% 100%); border-top: 1px solid rgba(255,255,255,0.1); } .ds-popover-header { height: 40px; display: flex; align-items: center; padding: 0 16px; border-bottom: 1px solid rgba(255,255,255,0.1); } .ds-popover-title { font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif; font-size: 14px; font-weight: 600; color: #e8e8f0; } .ds-popover-body { padding: 16px; color: #a0a0b0; font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif; font-size: 14px; }"
+    }
+  ],
+  "narrative": {
+    "northStar": "The Night-Glass Teleprompter",
+    "overview": "JoJo Listen is a dark, frosted pane of glass that floats over whatever you are already doing and feeds you one line at a time. Everything is built so the subtitle is the only thing that ever feels bright — the chrome is night-toned translucent glass, the controls are weightless and hairline-drawn, and the single Iris accent appears only to mark the live moment. The frosted translucency is functional, not decorative: the app is an always-on-top overlay, so seeing the desktop blurred behind it is what makes it feel like a heads-up layer rather than an opaque box. The system rejects the generic SaaS dashboard, the gamified language app, and the half-finished frameless window.",
+    "keyCharacteristics": [
+      "Frosted dark glass surfaces (backdrop-filter blur 20–40px) over a translucent night base — functional overlay material, not decoration.",
+      "One accent (Iris #6c63ff), reserved for the live/active moment only.",
+      "Small fixed type scale; the subtitle is the largest, brightest element on screen by design.",
+      "Weightless controls: hairline 1px borders, fills that appear on interaction.",
+      "Spring-and-crossfade motion with a full prefers-reduced-motion path on every animation."
+    ],
+    "rules": [
+      { "name": "The One Live Moment Rule", "body": "Iris marks exactly one thing at a time — the word you are hearing now, or the action you are about to take. Two lit Iris elements on one surface means one is wrong.", "section": "colors" },
+      { "name": "The Ink Floor Rule", "body": "Readable text is Ink or Ink Muted — never Ink Faint (#666). It falls below 4.5:1 and is forbidden for any copy the user must read.", "section": "colors" },
+      { "name": "The Mono-for-Numbers Rule", "body": "Any value that ticks or counts (1.5x, 47%, 00:12) is set in mono so its width is stable. Prose and labels are never mono.", "section": "typography" },
+      { "name": "The Fixed-Scale Rule", "body": "Type sizes are fixed px, never fluid clamp(). A heading that shrinks in the mini player looks broken, not responsive.", "section": "typography" },
+      { "name": "The Functional-Glass Rule", "body": "Blur and translucency exist because this app floats over your desktop. They are forbidden as decoration on any surface that isn't actually floating over other content.", "section": "elevation" },
+      { "name": "The Rim-Light Rule", "body": "Forward glass surfaces carry an inset 0 1px 0 rgba(255,255,255,0.04) top highlight — the detail that separates a designed frosted panel from a div with a blur filter.", "section": "elevation" }
+    ],
+    "dos": [
+      "Do keep Iris (#6c63ff) for the live moment only — the active subtitle word, the primary intent, focus. One lit Iris element per surface, maximum.",
+      "Do draw structure in 1px hairline (rgba(255,255,255,0.1)) borders and dividers. Hairlines and tonal layering carry the whole system.",
+      "Do set every ticking number (rate, %, timestamps) in mono so widths stay stable.",
+      "Do give every animation a prefers-reduced-motion: reduce path — crossfade or instant. This is an always-on-top overlay in peripheral vision.",
+      "Do add a visible 2px Iris focus ring for keyboard users on every interactive control; the resting hairline border is not a focus indicator.",
+      "Do keep the subtitle the brightest, largest element on every surface. Chrome recedes; content leads."
+    ],
+    "donts": [
+      "Don't build a generic SaaS dashboard — no card grids, no left-sidebar nav, no hero-metric blocks. The library is a hairline ledger, not a grid of cards.",
+      "Don't add gamified language-app ornament — no streaks, badges, mascots, confetti, or reward animations.",
+      "Don't ship a half-finished frameless window — every surface needs a deliberate shape, notch, and shadow.",
+      "Don't use frosted glass / blur decoratively. It is functional overlay material; on any surface not floating over other content, it's banned.",
+      "Don't use Ink Faint (#666) for any text the user must read — it's below 4.5:1. Disabled and decoration only.",
+      "Don't introduce a second accent or fill large areas with Iris. The only saturated fill in the system is the active word.",
+      "Don't revive src/App.css — its light-mode :root is dead Tauri starter boilerplate that fights the dark token system. The source of truth is src/theme/tokens.ts.",
+      "Don't use fluid clamp() type. Sizes are fixed px."
+    ]
+  }
+}
