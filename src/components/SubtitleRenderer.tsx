@@ -8,6 +8,15 @@ export type DisplayMode =
   | 'plain'
   | 'plain-translation';
 
+/**
+ * Layout variant.
+ * - `overlay`: floats as an absolute scrim card near the bottom of the mini
+ *   surface (default, backwards-compatible).
+ * - `bar`: sits in normal flow, centered, for the 800x100 subtitle-bar where
+ *   the line is the single hero of the surface.
+ */
+export type SubtitleRendererVariant = 'overlay' | 'bar';
+
 export interface SubtitleRendererProps {
   /** Array of subtitle cues */
   cues: SubtitleCue[];
@@ -21,6 +30,8 @@ export interface SubtitleRendererProps {
   onWordClick?: (word: string, cue: SubtitleCue) => void;
   /** Map of sentence text to translation (from LLM) */
   translationMap?: Map<string, string>;
+  /** Layout variant. Defaults to `overlay` (mini bottom-scrim). */
+  variant?: SubtitleRendererVariant;
 }
 
 interface WordSegmentWithTiming extends WordSegment {
@@ -107,6 +118,7 @@ export function SubtitleRenderer({
   displayMode,
   onWordClick,
   translationMap,
+  variant = 'overlay',
 }: SubtitleRendererProps) {
   const activeCue =
     activeCueIndex >= 0 && activeCueIndex < cues.length
@@ -161,22 +173,36 @@ export function SubtitleRenderer({
   const renderWordSegmented = () => {
     if (!activeCue || segmentsWithTiming.length === 0) return null;
 
+    const wordStyle = variant === 'bar' ? styles.wordBar : styles.word;
+
     return (
       <div style={styles.wordContainer}>
         {segmentsWithTiming.map((seg, index) => {
           const isActive = index === activeWordIndex;
-          const isClickable = !seg.isPunctuation && onWordClick;
+          const isClickable = !seg.isPunctuation && Boolean(onWordClick);
 
           return (
             <span
               key={`${seg.startIndex}-${seg.endIndex}`}
               style={{
-                ...styles.word,
+                ...wordStyle,
                 ...(seg.isPunctuation ? styles.punctuation : {}),
                 ...(isActive ? styles.activeWord : {}),
                 ...(isClickable ? styles.clickableWord : {}),
               }}
               onClick={isClickable ? () => handleWordClick(seg.word) : undefined}
+              onKeyDown={
+                isClickable
+                  ? (e) => {
+                      if (e.key === 'Enter' || e.key === ' ') {
+                        e.preventDefault();
+                        handleWordClick(seg.word);
+                      }
+                    }
+                  : undefined
+              }
+              role={isClickable ? 'button' : undefined}
+              tabIndex={isClickable ? 0 : undefined}
               data-testid={seg.isPunctuation ? 'punctuation' : 'word'}
               data-active={isActive ? 'true' : 'false'}
             >
@@ -206,10 +232,13 @@ export function SubtitleRenderer({
     );
   };
 
+  const containerStyle =
+    variant === 'bar' ? styles.containerBar : styles.container;
+
   return (
     <div
       style={{
-        ...styles.container,
+        ...containerStyle,
         ...(showContent ? styles.visible : styles.hidden),
       }}
       data-testid="subtitle-renderer"
@@ -228,21 +257,36 @@ export function SubtitleRenderer({
 }
 
 const styles: Record<string, React.CSSProperties> = {
+  // Overlay variant: a scrim-backed rounded card floating clear of the mini
+  // surface edges so the line reads cleanly over video. The 50%-black scrim is
+  // a legibility floor, not decoration.
   container: {
     position: 'absolute',
-    bottom: '60px',
+    bottom: 'var(--space-3)',
     left: '50%',
     transform: 'translateX(-50%)',
-    maxWidth: '80%',
-    padding: '12px 20px',
+    maxWidth: 'calc(100% - var(--space-6))',
+    padding: 'var(--space-3) var(--space-4)',
     backgroundColor: 'var(--overlay)',
-    borderRadius: '8px',
+    borderRadius: 'var(--radius-sm)',
     textAlign: 'center',
     transition: 'opacity 200ms ease-in-out',
     zIndex: 10,
   },
+  // Bar variant: in normal flow, centered, the single hero line of the
+  // 800x100 teleprompter surface. No scrim card; the bar surface is the frame.
+  containerBar: {
+    width: '100%',
+    maxWidth: '100%',
+    textAlign: 'center',
+    transition: 'opacity 200ms ease-in-out',
+  },
   visible: {
     opacity: 1,
+    // Re-enable interaction in case an ancestor slot disables pointer events
+    // (the mini overlay wrapper does, to keep the video draggable/clickable
+    // outside the scrim card).
+    pointerEvents: 'auto',
   },
   hidden: {
     opacity: 0,
@@ -257,10 +301,21 @@ const styles: Record<string, React.CSSProperties> = {
   word: {
     display: 'inline-block',
     padding: '2px 4px',
-    fontSize: '24px',
-    lineHeight: '1.4',
+    fontSize: 'var(--font-size-xl)',
+    lineHeight: 1.3,
     color: 'var(--text-primary)',
-    borderRadius: '4px',
+    borderRadius: 'var(--radius-xs)',
+    transition: 'background-color 150ms ease, color 150ms ease',
+  },
+  // Bar words are the brightest, largest type in the product (Display, 24px).
+  wordBar: {
+    display: 'inline-block',
+    padding: '2px 6px',
+    fontSize: 'var(--font-size-display)',
+    lineHeight: 1.3,
+    fontWeight: 500,
+    color: 'var(--text-primary)',
+    borderRadius: 'var(--radius-xs)',
     transition: 'background-color 150ms ease, color 150ms ease',
   },
   punctuation: {
@@ -275,14 +330,16 @@ const styles: Record<string, React.CSSProperties> = {
     cursor: 'pointer',
   },
   plainContainer: {
-    fontSize: '24px',
-    lineHeight: '1.4',
+    fontSize: 'var(--font-size-xl)',
+    lineHeight: 1.3,
+    fontWeight: 500,
     color: 'var(--text-primary)',
-  },
+    textWrap: 'balance',
+  } as React.CSSProperties,
   translationContainer: {
-    marginTop: '8px',
-    fontSize: '16px',
-    lineHeight: '1.3',
+    marginTop: 'var(--space-2)',
+    fontSize: 'var(--font-size-lg)',
+    lineHeight: 1.3,
     color: 'var(--text-secondary)',
   },
 };

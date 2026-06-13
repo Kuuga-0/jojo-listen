@@ -26,10 +26,10 @@ describe('SubtitleBar', () => {
     expect(screen.getByTestId('sub-line')).toBeInTheDocument();
   });
 
-  it('renders the "No subtitle" empty-state copy when no content is provided', () => {
+  it('renders the empty-state copy when no content is provided', () => {
     render(<SubtitleBar isClickThrough={false} />);
 
-    expect(screen.getByText('No subtitle')).toBeInTheDocument();
+    expect(screen.getByText('Waiting for subtitles.')).toBeInTheDocument();
   });
 
   it('marks the root container as a Tauri drag region', () => {

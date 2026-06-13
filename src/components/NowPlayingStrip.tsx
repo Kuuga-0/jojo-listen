@@ -90,14 +90,16 @@ export function NowPlayingStrip({
     onSwitchSurface('subtitle-bar');
   }, [onSwitchSurface]);
 
-  const accentAnimation =
+  // The 1.6s soft pulse lives on the A-B status glyph while looping, the one
+  // moving "live" signal on the strip. Suppressed under reduced motion.
+  const abPulseAnimation =
     abLoopStatus === 'looping' && !prefersReducedMotion
       ? { animation: 'jojo-ab-loop-pulse 1.6s ease-in-out infinite alternate' }
       : undefined;
 
   return (
     <div style={styles.strip} data-testid="now-playing-strip">
-      <div style={{ ...styles.accentLine, ...accentAnimation }} />
+      <div style={styles.accentLine} />
 
       <div style={styles.body}>
         <div style={styles.row1}>
@@ -121,7 +123,7 @@ export function NowPlayingStrip({
             {isPlaying ? (
               <Pause weight="fill" size={16} color="var(--accent)" />
             ) : (
-              <Play weight="fill" size={16} color="var(--accent)" />
+              <Play weight="fill" size={16} color="var(--text-primary)" />
             )}
           </button>
           <button
@@ -145,7 +147,11 @@ export function NowPlayingStrip({
 
           <button
             type="button"
-            style={styles.pillButton}
+            style={{
+              ...styles.pillButton,
+              ...(abLoopStatus === 'looping' ? styles.pillButtonLooping : {}),
+              ...abPulseAnimation,
+            }}
             onClick={onABLoopAdvance}
             aria-label="A-B loop control"
             data-testid="now-playing-ab-pill"
@@ -275,6 +281,9 @@ const styles = {
     fontFamily: 'var(--font-family)',
     cursor: 'pointer',
     transition: 'border-color var(--motion-fast), color var(--motion-fast)',
+  },
+  pillButtonLooping: {
+    color: 'var(--text-primary)',
   },
   speedPill: {
     fontFamily: 'var(--font-mono)',

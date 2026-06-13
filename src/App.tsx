@@ -413,6 +413,10 @@ function AppContent() {
         <PlayerSurface
           surface={surface}
           isClickThrough={isClickThrough}
+          isPlaying={isPlaying}
+          onPlayPause={shortcutCallbacks.onPlayPause}
+          playbackRate={playbackRate.currentRate}
+          onCycleSpeed={cycleSpeed}
           subtitleContent={
             subtitleCues.length > 0 ? (
               <SubtitleRenderer
@@ -421,6 +425,7 @@ function AppContent() {
                 currentTime={currentTime}
                 displayMode={displayMode}
                 onWordClick={handleWordClick}
+                variant={surface === 'subtitle-bar' ? 'bar' : 'overlay'}
               />
             ) : undefined
           }

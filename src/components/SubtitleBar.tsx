@@ -36,9 +36,13 @@ export function SubtitleBar({ subtitleContent, isClickThrough }: SubtitleBarProp
     <div
       data-tauri-drag-region
       data-testid="subtitle-bar"
+      data-click-through={isClickThrough ? 'true' : 'false'}
       style={{
         ...styles.container,
         borderColor,
+        // A faint whole-surface opacity dip when click-through is on, so the
+        // user can tell at a glance the bar is passthrough. No dot, no label.
+        opacity: isClickThrough ? 0.92 : 1,
       }}
     >
       <div
@@ -47,7 +51,7 @@ export function SubtitleBar({ subtitleContent, isClickThrough }: SubtitleBarProp
         style={styles.content}
       >
         {subtitleContent ?? (
-          <span style={styles.placeholder}>No subtitle</span>
+          <span style={styles.placeholder}>Waiting for subtitles.</span>
         )}
       </div>
     </div>
@@ -67,7 +71,10 @@ const styles: Record<string, React.CSSProperties> = {
     backgroundColor: 'var(--bg-secondary)',
     backdropFilter: 'var(--blur-lg)',
     WebkitBackdropFilter: 'var(--blur-lg)',
-    transition: 'border-color 200ms ease',
+    // Rim-Light Rule: a forward glass surface carries the inset top highlight
+    // plus the card lift, so it reads as a designed pane, not a blurred div.
+    boxShadow: 'var(--shadow-card-rim)',
+    transition: 'border-color 200ms ease, opacity 200ms ease',
     overflow: 'hidden',
   },
   content: {
@@ -82,6 +89,5 @@ const styles: Record<string, React.CSSProperties> = {
   placeholder: {
     color: 'var(--text-muted)',
     fontSize: 'var(--font-size-sm)',
-    fontStyle: 'italic',
   },
 };

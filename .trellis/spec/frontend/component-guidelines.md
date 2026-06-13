@@ -100,6 +100,83 @@ Rules:
 
 ---
 
+## Visual Design Conventions
+
+> The full visual system lives in the root **`DESIGN.md`** ("The Night-Glass
+> Teleprompter") and `.impeccable/design.json`. That file is the visual
+> authority; the rules below are the *code-level* contracts that enforce it.
+> Established during the window-chrome re-art-direction (Popover, PlayerSurface,
+> SubtitleBar).
+
+### Convention: Accent is the live moment only
+
+**What**: `var(--accent)` (Iris `#6c63ff`) marks exactly ONE live thing per
+surface at rest — the active subtitle word, the playing transport glyph, the
+now-playing left-line, or `:focus-visible`. A resting (non-playing) control is
+never accent-colored.
+
+**Why**: The accent's rarity is what makes "what is live right now" readable at
+a glance. Purple buttons/gradients/shadows dilute it and read as generic
+AI-purple (a named anti-reference).
+
+**Forbidden**: accent fills on large areas, accent on resting controls, a
+second accent hue. Status colors (`--error`/`--success`/`--warning`) are status
+only, never accents.
+
+### Convention: Global focus ring, never per-component
+
+**What**: A single `:focus-visible { outline: 2px solid var(--accent);
+outline-offset: 2px; }` rule in `App.css` covers every control. Custom
+non-`<button>` controls that must be keyboard-operable (e.g. clickable subtitle
+words) get `role="button"`, `tabIndex={0}`, and an Enter/Space `onKeyDown` so
+they inherit it.
+
+**Why**: One source of truth for focus. `:focus` (not `-visible`) would flash on
+mouse click. The resting hairline border is NOT a focus indicator.
+
+### Convention: Reduced motion is a dual path
+
+**What**: Every animation needs BOTH:
+1. a JS branch via `useReducedMotion()` (motion/react) for Motion-driven
+   springs/staggers — collapse to opacity-only or instant, AND
+2. the global `@media (prefers-reduced-motion: reduce)` collapse in `App.css`
+   for CSS transitions/keyframes.
+
+**Why**: This is an always-on-top overlay in peripheral vision; reduced motion
+is a requirement, not a nicety. JS motion and CSS motion are separate engines —
+covering only one leaves the other animating.
+
+> **Warning**: Never gate content *visibility* on a class-triggered reveal.
+> Transitions pause on hidden tabs and headless renders, so the reveal never
+> fires and the surface ships blank. Reveals enhance an already-visible default.
+
+### Convention: Additive tokens only
+
+**What**: Never modify or shadow an existing token in `tokens.ts`. Add a NEW
+key, then mirror it into the `cssVariables` map in the same edit (that map is
+what `ThemeProvider` injects on `:root[data-theme="dark-frosted"]`).
+
+**Why**: Surfaces share tokens — changing a value silently re-skins every
+surface. A forgotten `cssVariables` mirror means `var(--x)` resolves to nothing.
+
+**Example**: `--shadow-card-rim` and `--font-size-display` were added this way.
+
+### Convention: Structure in hairlines, depth in glass, never boxes
+
+**What**: Draw structure with 1px `var(--border)` dividers and tonal layering.
+Forward/floating glass surfaces carry a rim-light (`inset 0 1px 0
+rgba(255,255,255,0.04)`, see `--shadow-card-rim` / `--shadow-popover`). Data
+textures (e.g. library-row progress) are 1px underlays, not filled or boxed
+bars.
+
+**Why**: Card boxing in a 360x480 popover the user opens 30x a day reads as
+heavy and generic. Hairlines keep density without weight.
+
+**Forbidden**: bordered/shadowed "cards" around list rows; `border-left` /
+`border-right` greater than 1px as a colored accent stripe.
+
+---
+
 ## Accessibility
 
 - Every interactive control (`button`) carries an `aria-label` when the
@@ -116,8 +193,18 @@ Rules:
 
 - No default exports (`export default function ...`). Always named exports
   so refactors don't silently rename imports.
-- No CSS files per component — `App.css` is the only stylesheet and contains
-  resets only. Component styles live in the `styles` const.
+- No CSS files per component — `App.css` is the only stylesheet. It contains
+  exactly: the transparent borderless-window reset, the global `:focus-visible`
+  ring, and the `@media (prefers-reduced-motion)` collapse. Component styles
+  live in the `styles` const.
+- Never reintroduce a light-mode `:root`, a `prefers-color-scheme` block, or
+  Tauri starter boilerplate (`.logo`, `.container`, greet-input) into `App.css`.
+  It was deleted during the chrome re-art-direction because its light defaults
+  (`#f6f6f6` bg, `#0f0f0f` ink, Inter) fought the dark `dark-frosted` token
+  system. Single-theme by design — light mode is out of scope per PRD.
+- No em-dash anywhere — not in copy, strings, or comments. Use periods, commas,
+  or colons. (A stray em-dash in an `App.css` comment was the only anti-slop
+  violation caught in review.)
 - No third-party UI libraries (shadcn, MUI, Chakra, Mantine). MVP guardrail:
   "完全自定义样式".
 - No prop drilling more than one level — lift to a hook (`useABLoop`,

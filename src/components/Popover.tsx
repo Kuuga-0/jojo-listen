@@ -6,6 +6,7 @@ import {
   ArrowsIn,
   ArrowsOut,
   Play,
+  FilmSlate,
 } from '@phosphor-icons/react';
 import { AnimatePresence, motion, useReducedMotion, type Transition } from 'motion/react';
 import { NowPlayingStrip, type StripSurface } from './NowPlayingStrip';
@@ -290,31 +291,74 @@ export function Popover({
                 <div style={styles.libraryLabel}>Library</div>
                 {videoList.length === 0 ? (
                   <div style={styles.emptyState} data-testid="popover-empty-state">
-                    No videos yet. Import to start.
+                    <FilmSlate weight="regular" size={28} color="var(--text-muted)" />
+                    <span style={styles.emptyStateText}>
+                      No videos yet. Import to start.
+                    </span>
                   </div>
                 ) : (
                   <ul style={styles.libraryList}>
-                    {videoList.map((video, index) => (
-                      <li
-                        key={video.id}
-                        style={{
-                          ...styles.libraryRow,
-                          ...(index > 0 ? styles.libraryRowDivided : {}),
-                        }}
-                      >
-                        <button
-                          type="button"
-                          style={styles.libraryRowButton}
-                          onClick={() => onVideoSelect(video)}
-                          data-testid={`popover-library-row-${video.id}`}
+                    {videoList.map((video, index) => {
+                      const isCurrent = currentVideo?.id === video.id;
+                      // Stagger the rows on first popover open only; capped so
+                      // a long list never delays the last row past ~180ms.
+                      const stagger = prefersReducedMotion
+                        ? 0
+                        : Math.min(index, 9) * 0.02;
+                      return (
+                        <motion.li
+                          key={video.id}
+                          style={{
+                            ...styles.libraryRow,
+                            ...(index > 0 ? styles.libraryRowDivided : {}),
+                          }}
+                          initial={
+                            prefersReducedMotion
+                              ? { opacity: 0 }
+                              : { opacity: 0, y: 4 }
+                          }
+                          animate={
+                            prefersReducedMotion
+                              ? { opacity: 1 }
+                              : { opacity: 1, y: 0 }
+                          }
+                          transition={{
+                            duration: prefersReducedMotion ? 0 : 0.18,
+                            delay: stagger,
+                            ease: 'easeOut',
+                          }}
                         >
-                          <span style={styles.libraryRowName}>{video.fileName}</span>
-                          <span style={styles.libraryRowMeta}>
-                            {video.watchCount} · {video.progressPercent}%
-                          </span>
-                        </button>
-                      </li>
-                    ))}
+                          <button
+                            type="button"
+                            className="jojo-library-row"
+                            style={{
+                              ...styles.libraryRowButton,
+                              ...(isCurrent ? styles.libraryRowButtonCurrent : {}),
+                            }}
+                            onClick={() => onVideoSelect(video)}
+                            data-testid={`popover-library-row-${video.id}`}
+                            data-current={isCurrent ? 'true' : 'false'}
+                          >
+                            <span className="jojo-library-name" style={styles.libraryRowName}>
+                              {video.fileName}
+                            </span>
+                            <span style={styles.libraryRowMeta}>
+                              {video.watchCount} · {video.progressPercent}%
+                            </span>
+                            {/* Quiet data texture: a 1px Iris-soft underlay
+                                tracking watch progress. Not a filled bar, not a
+                                card. */}
+                            <span
+                              aria-hidden="true"
+                              style={{
+                                ...styles.libraryRowProgress,
+                                width: `${Math.max(0, Math.min(100, video.progressPercent))}%`,
+                              }}
+                            />
+                          </button>
+                        </motion.li>
+                      );
+                    })}
                   </ul>
                 )}
               </div>
@@ -368,8 +412,24 @@ const popoverGlobalStyles = `
   from { opacity: 1; }
   to { opacity: 0.6; }
 }
-[data-testid="popover-library-row-button"]:hover .jojo-library-name {
+.jojo-library-row {
+  box-shadow: inset 2px 0 0 transparent;
+  transition: box-shadow var(--motion-fast);
+}
+.jojo-library-row:hover .jojo-library-name {
   color: var(--text-primary);
+}
+.jojo-library-row:hover {
+  box-shadow: inset 2px 0 0 var(--accent);
+}
+.jojo-library-name {
+  transition: color var(--motion-fast);
+}
+@media (prefers-reduced-motion: reduce) {
+  .jojo-library-row,
+  .jojo-library-name {
+    transition: none;
+  }
 }
 `;
 
@@ -537,6 +597,7 @@ const styles = {
     borderTop: '1px solid var(--border)',
   },
   libraryRowButton: {
+    position: 'relative',
     display: 'flex',
     width: '100%',
     height: '36px',
@@ -550,6 +611,11 @@ const styles = {
     fontFamily: 'var(--font-family)',
     cursor: 'pointer',
     textAlign: 'left',
+  },
+  // The currently-loaded video carries a steady 2px Iris left-tick so the
+  // user can find "what's playing" at a glance.
+  libraryRowButtonCurrent: {
+    boxShadow: 'inset 2px 0 0 var(--accent)',
   },
   libraryRowName: {
     overflow: 'hidden',
@@ -565,13 +631,28 @@ const styles = {
     color: 'var(--text-secondary)',
     flexShrink: 0,
   },
+  libraryRowProgress: {
+    position: 'absolute',
+    left: 0,
+    bottom: 0,
+    height: '1px',
+    background: 'var(--accent-soft)',
+    pointerEvents: 'none',
+  },
   emptyState: {
-    height: '64px',
+    minHeight: '96px',
     display: 'flex',
+    flexDirection: 'column',
     alignItems: 'center',
     justifyContent: 'center',
+    gap: 'var(--space-2)',
     color: 'var(--text-muted)',
     fontSize: 'var(--font-size-md)',
-    padding: '0 var(--space-4)',
+    padding: 'var(--space-6) var(--space-4)',
+  },
+  emptyStateText: {
+    color: 'var(--text-muted)',
+    fontSize: 'var(--font-size-md)',
+    textAlign: 'center',
   },
 } satisfies Record<string, React.CSSProperties>;
