@@ -53,5 +53,5 @@ them is a regression:
 
 ## Language
 
-All `.trellis/spec/` documentation is in English so it travels across
+All `docs/frontend/` documentation is in English so it travels across
 contributor locales without ambiguity.

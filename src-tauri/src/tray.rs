@@ -198,7 +198,7 @@ mod tests {
         // The frontend subscribes to exactly these event ids; the Rust side
         // must keep them in lockstep. If you add a tray menu item that does
         // not appear here, add it both to App.tsx and to this list (and
-        // .trellis/spec/frontend/window-chrome.md).
+        // docs/frontend/window-chrome.md).
         let expected: &[&str] = &[
             "show-popover",
             "surface-mini",

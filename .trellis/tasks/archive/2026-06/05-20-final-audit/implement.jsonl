@@ -1,5 +1,0 @@
-{"file": ".trellis/spec/frontend/index.md", "reason": "Frontend spec index — entry point for all spec layers when reviewing changes."}
-{"file": ".trellis/spec/frontend/quality-guidelines.md", "reason": "Verification commands + test layout — the audit's F2 leans on these exact commands."}
-{"file": ".trellis/spec/frontend/state-management.md", "reason": "State boundaries (useState / hooks / SQLite / Keychain) — F4 scope check verifies API key handling matches this."}
-{"file": ".trellis/tasks/jojo-listen-desktop/prd.md", "reason": "Source of truth for Must-Have / Must-NOT-Have lists that F1 and F4 audit against."}
-{"file": ".trellis/tasks/jojo-listen-desktop/notes.md", "reason": "Wave-by-wave implementation log; cross-reference for what was actually shipped."}

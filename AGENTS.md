@@ -1,21 +1,28 @@
-<!-- TRELLIS:START -->
-# Trellis Instructions
+# Agent Guide — JoJo Listen
 
-These instructions are for AI assistants working in this project.
+JoJo Listen is a Tauri 2 + React 19 menubar/tray desktop app for learning a
+language by listening (the **100LS** method) and **covert at-work study** (an
+always-on-top subtitle overlay).
 
-This project is managed by Trellis. The working knowledge you need lives under `.trellis/`:
+## Project docs
 
-- `.trellis/workflow.md` — development phases, when to create tasks, skill routing
-- `.trellis/spec/` — package- and layer-scoped coding guidelines (read before writing code in a given layer)
-- `.trellis/workspace/` — per-developer journals and session traces
-- `.trellis/tasks/` — active and archived tasks (PRDs, research, jsonl context)
+- `PRODUCT.md` — product overview: 100LS, the two pillars, MVP scope
+- `CONTEXT.md` — domain glossary (Clip, Pass, Surface, Panic, Audio-only, …)
+- `DESIGN.md` — night-glass design system
+- `docs/frontend/` — frontend coding guidelines; read the relevant file before
+  writing UI code. Start at `docs/frontend/index.md`. Covers directory
+  structure, components, hooks, state management, type safety, quality, and the
+  window-chrome surface contract (`docs/frontend/window-chrome.md`).
 
-If a Trellis command is available on your platform (e.g. `/trellis:finish-work`, `/trellis:continue`), prefer it over manual steps. Not every platform exposes every command.
+## Hard constraints (MVP guardrails)
 
-If you're using Codex or another agent-capable tool, additional project-scoped helpers may live in:
-- `.agents/skills/` — reusable Trellis skills
-- `.codex/agents/` — optional custom subagents
+- Desktop Tauri only — no mobile code.
+- HTML5 `<video>` is the only playback path — no libmpv / FFmpeg.
+- A single Tauri window reshapes between Popover / Mini / Subtitle-bar surfaces
+  at runtime — never multiple windows.
+- State lives in `useState` / custom hooks / SQLite (`tauri-plugin-sql`) / the
+  OS Keychain — never Redux, Zustand, Context-for-app-state, or `localStorage`.
+- API keys in the OS Keychain only — never plain text, `tauri-plugin-store`,
+  SQLite, or a config file.
 
-Managed by Trellis. Edits outside this block are preserved; edits inside may be overwritten by a future `trellis update`.
-
-<!-- TRELLIS:END -->
+See `docs/frontend/index.md` for the full constraint list.
