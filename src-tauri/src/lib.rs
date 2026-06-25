@@ -22,6 +22,22 @@ fn toggle_popover(app: tauri::AppHandle) -> Result<bool, String> {
     tray::toggle_popover(&app).map_err(|e| e.to_string())
 }
 
+/// Show or hide the main window. Used by the covert features: the boss-key
+/// (panic) hides it instantly, and audio-only mode hides it while playback
+/// continues. Restoring brings the window back exactly where it was.
+#[tauri::command]
+fn set_main_window_visible(app: tauri::AppHandle, visible: bool) -> Result<(), String> {
+    if let Some(window) = app.get_webview_window("main") {
+        if visible {
+            window.show().map_err(|e| e.to_string())?;
+            let _ = window.set_focus();
+        } else {
+            window.hide().map_err(|e| e.to_string())?;
+        }
+    }
+    Ok(())
+}
+
 /// Returns `true` when the onboarding banner has not yet been shown to the user.
 /// Backed by the `onboarding_shown` row in the SQLite `settings` table.
 #[tauri::command]
@@ -87,6 +103,16 @@ pub fn run() {
             #[cfg(target_os = "macos")]
             {
                 app.set_activation_policy(tauri::ActivationPolicy::Accessory);
+            }
+
+            // Covert use: exclude every JoJo surface from screen capture,
+            // recording, and screen-share so a passerby's screenshare never
+            // shows the subtitles. Always on (macOS NSWindowSharingNone /
+            // Windows SetWindowDisplayAffinity, via Tauri's content-protected).
+            if let Some(window) = app.get_webview_window("main") {
+                if let Err(err) = window.set_content_protected(true) {
+                    log::warn!("failed to enable content protection: {}", err);
+                }
             }
 
             // Register the system tray icon + native context menu before
@@ -160,6 +186,7 @@ pub fn run() {
         .invoke_handler(tauri::generate_handler![
             convert_file_src,
             toggle_popover,
+            set_main_window_visible,
             is_first_launch,
             mark_onboarding_shown,
             llm::analyze_sentence,
@@ -175,6 +202,17 @@ pub fn run() {
             db::commands::update_video_duration,
             db::commands::get_setting,
             db::commands::set_setting,
+            db::commands::set_clip_step,
+            db::commands::increment_pass,
+            db::commands::set_pass_count,
+            db::commands::set_pass_target,
+            db::commands::increment_drill,
+            db::commands::set_needs_work,
+            db::commands::get_line_progress,
+            db::commands::insert_subtitle,
+            db::commands::get_subtitles,
+            db::commands::get_llm_cache,
+            db::commands::set_llm_cache,
             shortcuts::get_global_shortcuts_enabled,
             shortcuts::set_global_shortcuts_enabled,
         ])

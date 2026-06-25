@@ -216,6 +216,10 @@ describe('useProgress', () => {
           watchCount: 5,
           lastWatchedAt: '2026-04-20T10:00:00',
           progressPercent: 75.0,
+          currentStep: 3,
+          passCount: 12,
+          passTarget: 100,
+          needsWorkCount: 2,
         },
         {
           id: 2,
@@ -224,6 +228,10 @@ describe('useProgress', () => {
           watchCount: 0,
           lastWatchedAt: null,
           progressPercent: 0,
+          currentStep: 1,
+          passCount: 0,
+          passTarget: 100,
+          needsWorkCount: 0,
         },
       ];
       mockedInvoke.mockResolvedValue(mockVideos);

@@ -12,9 +12,12 @@ import { AnimatePresence, motion, useReducedMotion, type Transition } from 'moti
 import { NowPlayingStrip, type StripSurface } from './NowPlayingStrip';
 import { SettingsPanel } from './SettingsPanel';
 import { Onboarding } from './Onboarding';
+import { LearningPanel } from './LearningPanel';
 import type { VideoInfo } from '../hooks/useProgress';
+import type { LineState } from '../hooks/useLearningState';
 import type { ABLoopStatus } from '../hooks/useABLoop';
 import type { PlaybackRate } from '../lib/player/video';
+import type { SubtitleCue } from '../lib/subtitle/types';
 
 const COLLAPSE_SETTING_KEY = 'popover_now_playing_collapsed';
 
@@ -45,6 +48,18 @@ export interface PopoverProps {
   subscreen?: PopoverSubscreen;
   /** Called whenever the user navigates between library and settings. */
   onSubscreenChange?: (next: PopoverSubscreen) => void;
+
+  // ----- 100LS cockpit (rendered when a Clip is loaded) -----
+  /** Current advisory Step (1..5). When provided with the setters below, the LearningPanel renders. */
+  learningStep?: number;
+  passCount?: number;
+  passTarget?: number;
+  lines?: Map<number, LineState>;
+  /** Target-track cues, for Needs-work line text. */
+  targetCues?: SubtitleCue[];
+  onSetStep?: (step: number) => void;
+  onAdjustPass?: (delta: number) => void;
+  onSeekToCue?: (cueIndex: number) => void;
 }
 
 /**
@@ -80,6 +95,14 @@ export function Popover({
   onCycleSpeed,
   subscreen: subscreenProp,
   onSubscreenChange,
+  learningStep,
+  passCount,
+  passTarget,
+  lines,
+  targetCues,
+  onSetStep,
+  onAdjustPass,
+  onSeekToCue,
 }: PopoverProps) {
   const prefersReducedMotion = useReducedMotion();
   const [collapsed, setCollapsed] = useState(false);
@@ -248,6 +271,22 @@ export function Popover({
                   </span>
                 </div>
               )}
+
+              {currentVideo &&
+                learningStep !== undefined &&
+                onSetStep &&
+                onAdjustPass && (
+                  <LearningPanel
+                    step={learningStep}
+                    passCount={passCount ?? 0}
+                    passTarget={passTarget ?? 100}
+                    lines={lines ?? new Map()}
+                    cues={targetCues ?? []}
+                    onSetStep={onSetStep}
+                    onAdjustPass={onAdjustPass}
+                    onSeekToCue={onSeekToCue}
+                  />
+                )}
 
               <div style={styles.actionRow}>
                 <button

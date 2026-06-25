@@ -21,6 +21,8 @@ const ACTION_TO_CALLBACK: Record<string, keyof ShortcutCallbacks | 'togglePopove
   increase_speed: 'onIncreaseSpeed',
   cycle_mode: 'onToggleStealth',
   toggle_click_through: 'onToggleClickThrough',
+  panic_hide: 'onPanicHide',
+  toggle_audio_only: 'onToggleAudioOnly',
   open_settings: 'onOpenSettings',
   escape: 'onEscape',
   toggle_popover: 'togglePopover',

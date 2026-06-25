@@ -8,6 +8,14 @@ export interface VideoInfo {
   watchCount: number;
   lastWatchedAt: string | null;
   progressPercent: number;
+  /** 100LS current Step (1..5), advisory. */
+  currentStep: number;
+  /** Step-5 whole-clip Passes accrued. */
+  passCount: number;
+  /** The Pass goal (the "100"). */
+  passTarget: number;
+  /** Count of lines marked Needs-work for this Clip. */
+  needsWorkCount: number;
 }
 
 export interface AbLoopInfo {

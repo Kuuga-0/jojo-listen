@@ -51,6 +51,10 @@ function makeVideo(): VideoInfo {
     watchCount: 0,
     lastWatchedAt: null,
     progressPercent: 0,
+    currentStep: 1,
+    passCount: 0,
+    passTarget: 100,
+    needsWorkCount: 0,
   };
 }
 

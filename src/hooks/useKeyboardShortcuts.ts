@@ -20,6 +20,16 @@ export interface ShortcutCallbacks {
   onToggleStealth: () => void;
   onToggleClickThrough: () => void;
   onOpenSettings: () => void;
+  /** Optional: cycle subtitle display mode (Off → Native → Target → Dual). */
+  onCycleSubtitleMode?: () => void;
+  /** Optional: toggle Step-4 Drill mode on the current line. */
+  onToggleDrillMode?: () => void;
+  /** Optional: mark / unmark the current line as Needs-work (待加强). */
+  onToggleNeedsWork?: () => void;
+  /** Optional: boss-key — hide everything + pause + mute; same key restores. */
+  onPanicHide?: () => void;
+  /** Optional: toggle audio-only (ghost) mode — hide window, keep audio. */
+  onToggleAudioOnly?: () => void;
 }
 
 /** Duration in ms that an OSD message stays visible before auto-dismissing. */
@@ -154,6 +164,39 @@ export function useKeyboardShortcuts(callbacks: ShortcutCallbacks): {
           event.preventDefault();
           cb.onOpenSettings();
           showOsd('Settings');
+          break;
+        case 'c':
+          if (cb.onCycleSubtitleMode) {
+            event.preventDefault();
+            cb.onCycleSubtitleMode();
+          }
+          break;
+        case 'd':
+          if (cb.onToggleDrillMode) {
+            event.preventDefault();
+            cb.onToggleDrillMode();
+            showOsd('Drill mode');
+          }
+          break;
+        case 'm':
+          if (cb.onToggleNeedsWork) {
+            event.preventDefault();
+            cb.onToggleNeedsWork();
+            showOsd('Needs-work');
+          }
+          break;
+        case 'h':
+          if (cb.onPanicHide) {
+            event.preventDefault();
+            cb.onPanicHide();
+          }
+          break;
+        case 'o':
+          if (cb.onToggleAudioOnly) {
+            event.preventDefault();
+            cb.onToggleAudioOnly();
+            showOsd('Audio-only');
+          }
           break;
       }
     },

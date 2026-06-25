@@ -1,4 +1,4 @@
-import { useState, useRef, useCallback, useEffect, type ReactNode } from 'react';
+import { useState, useRef, useCallback, useEffect, useMemo, type ReactNode } from 'react';
 import { open } from '@tauri-apps/plugin-dialog';
 import { invoke } from '@tauri-apps/api/core';
 import { listen, type UnlistenFn } from '@tauri-apps/api/event';
@@ -21,12 +21,65 @@ import { useABLoop } from './hooks/useABLoop';
 import { usePlaybackRate } from './hooks/usePlaybackRate';
 import { useSubtitleAnalysis } from './hooks/useSubtitleAnalysis';
 import { useProgress, type VideoInfo } from './hooks/useProgress';
+import { useLearningState } from './hooks/useLearningState';
+import { useNativeTranslation } from './hooks/useNativeTranslation';
 import { useVideoSync } from './hooks/useVideoSync';
 import { convertFileSrc } from './lib/player/video';
+import { setMainWindowVisible } from './lib/stealth';
+import { detectSubtitleFormat, parseSubtitle } from './lib/subtitle';
 import type { SubtitleCue } from './lib/subtitle/types';
 import './App.css';
 
 type Surface = 'popover' | 'mini' | 'subtitle-bar';
+
+/** Which subtitle track(s) are shown — the 100LS Off/Native/Target/Dual toggle. */
+type SubtitleMode = 'off' | 'native' | 'target' | 'dual';
+
+const SUBTITLE_MODE_ORDER: SubtitleMode[] = ['off', 'native', 'target', 'dual'];
+const SUBTITLE_MODE_LABEL: Record<SubtitleMode, string> = {
+  off: 'Subtitles: Off',
+  native: 'Subtitles: Native',
+  target: 'Subtitles: Target',
+  dual: 'Subtitles: Dual',
+};
+
+/** The advisory default subtitle mode for each 100LS Step (overridable). */
+function defaultSubtitleModeForStep(step: number): SubtitleMode {
+  switch (step) {
+    case 1:
+      return 'off'; // blind watch
+    case 2:
+      return 'native'; // grasp the plot
+    case 3:
+    case 4:
+      return 'target'; // target subs + lookup / shadowing
+    case 5:
+      return 'off'; // subtitle-off ×100
+    default:
+      return 'target';
+  }
+}
+
+/** Raw `videos` row as returned by the Rust `get_video_by_path` command. */
+interface VideoRow {
+  id: number;
+  file_path: string;
+  file_name: string;
+  current_step: number;
+  pass_count: number;
+  pass_target: number;
+}
+
+/** Raw `subtitles` row as returned by the Rust `get_subtitles` command. */
+interface SubtitleRow {
+  id: number;
+  video_id: number;
+  format: string;
+  language: string | null;
+  content_raw: string;
+  role: string | null;
+  is_generated: boolean;
+}
 
 const SURFACE_SIZES: Record<Exclude<Surface, 'popover'>, { width: number; height: number }> = {
   mini: { width: 480, height: 320 },
@@ -41,7 +94,8 @@ function AppContent() {
   const [popoverVisible, setPopoverVisible] = useState(true);
   const [currentVideo, setCurrentVideo] = useState<VideoInfo | null>(null);
   const [subtitleCues, setSubtitleCues] = useState<SubtitleCue[]>([]);
-  const [displayMode] = useState<DisplayMode>('word-segmented');
+  const [nativeCues, setNativeCues] = useState<SubtitleCue[]>([]);
+  const [subtitleMode, setSubtitleMode] = useState<SubtitleMode>('target');
   const [isClickThrough, setIsClickThrough] = useState(false);
   const [popoverSubscreen, setPopoverSubscreen] = useState<PopoverSubscreen>('library');
   const [videoLoading, setVideoLoading] = useState(false);
@@ -49,15 +103,26 @@ function AppContent() {
   const [videoSrc, setVideoSrc] = useState<string | null>(null);
   const [duration, setDuration] = useState(0);
   const [isPlaying, setIsPlaying] = useState(false);
+  const [overlayOpacity, setOverlayOpacity] = useState(1);
+  const [drillMode, setDrillMode] = useState(false);
 
   const { currentTime, activeCueIndex } = useVideoSync({
     cues: subtitleCues,
     videoRef: videoElementRef,
   });
 
+  // Step-4 Drill mode wiring: the A–B loop counts one Drill per wrap for the
+  // line currently being drilled. Read through refs so the loop callback stays
+  // stable while drillMode / clip / cue change.
+  const drillModeRef = useRef(false);
+  drillModeRef.current = drillMode;
+  const drilledCueRef = useRef(-1);
+  const onDrillLoopRef = useRef<() => void>(() => {});
+
   const abLoop = useABLoop({
     videoRef: videoElementRef,
     cues: subtitleCues,
+    onLoop: () => onDrillLoopRef.current(),
   });
 
   const playbackRate = usePlaybackRate({ videoRef: videoElementRef });
@@ -69,6 +134,25 @@ function AppContent() {
   });
 
   const progress = useProgress();
+  const learning = useLearningState();
+
+  // Latest Step / Clip id for listeners bound to the raw <video> element, so
+  // the 'ended' handler can count a Pass without re-binding on every change.
+  const stepRef = useRef(learning.step);
+  stepRef.current = learning.step;
+  const currentVideoIdRef = useRef<number | null>(currentVideo?.id ?? null);
+  currentVideoIdRef.current = currentVideo?.id ?? null;
+  // A cue start-time waiting to be applied once a player surface mounts (used by
+  // the Needs-work review, which can be triggered from the popover).
+  const pendingSeekRef = useRef<number | null>(null);
+
+  // Count a Drill against the line under the loop, whenever the A–B loop wraps.
+  onDrillLoopRef.current = () => {
+    const id = currentVideoIdRef.current;
+    if (drillModeRef.current && id != null && drilledCueRef.current >= 0) {
+      learning.incrementDrill(id, drilledCueRef.current);
+    }
+  };
 
   useEffect(() => {
     progress.loadVideoList();
@@ -80,6 +164,18 @@ function AppContent() {
       progress.loadLoops(currentVideo.id);
     }
   }, [surface, currentVideo, progress.loadProgress, progress.loadLoops]);
+
+  // Overlay opacity (covert blend-in). Re-read whenever a player surface opens
+  // so a Settings change takes effect on the next launch.
+  useEffect(() => {
+    if (surface === 'popover') return;
+    invoke<string | null>('get_setting', { key: 'overlay_opacity' })
+      .then((v) => {
+        const n = v != null ? parseFloat(v) : 1;
+        if (!Number.isNaN(n)) setOverlayOpacity(Math.min(1, Math.max(0.1, n)));
+      })
+      .catch(() => {});
+  }, [surface]);
 
   useEffect(() => {
     if (surface === 'popover' || !currentVideo) return;
@@ -133,39 +229,145 @@ function AppContent() {
       });
   }, [surface]);
 
+  const launchSurface = useCallback((target: PopoverSurface) => {
+    setSurface(target);
+    setPopoverVisible(false);
+  }, []);
+
+  // Read + parse a subtitle file by path. Returns the parsed cues alongside the
+  // raw content/format so callers can persist the track.
+  const readSubtitleFile = useCallback(
+    async (
+      path: string,
+    ): Promise<{ cues: SubtitleCue[]; content: string; format: string } | null> => {
+      const src = await convertFileSrc(path);
+      const response = await fetch(src);
+      const content = await response.text();
+      const format = detectSubtitleFormat(content);
+      if (!format) return null;
+      return { cues: parseSubtitle(content, format), content, format };
+    },
+    [],
+  );
+
+  // Load a Clip's persisted subtitle tracks into the player. Picks the Target
+  // track as the clickable line and the Native track (if any) for translation.
+  const loadSubtitlesForVideo = useCallback(async (videoId: number) => {
+    try {
+      const rows = await invoke<SubtitleRow[]>('get_subtitles', { videoId });
+      const target =
+        rows.find((r) => r.role === 'target') ?? rows.find((r) => r.role == null) ?? null;
+      const native = rows.find((r) => r.role === 'native') ?? null;
+
+      const parseRow = (row: SubtitleRow | null): SubtitleCue[] => {
+        if (!row) return [];
+        const format = detectSubtitleFormat(row.content_raw);
+        return format ? parseSubtitle(row.content_raw, format) : [];
+      };
+
+      setSubtitleCues(parseRow(target));
+      setNativeCues(parseRow(native));
+    } catch (err) {
+      console.error('Failed to load subtitles:', err);
+      setSubtitleCues([]);
+      setNativeCues([]);
+    }
+  }, []);
+
   const handleImportVideo = useCallback(async () => {
     try {
       const selected = await open({
         multiple: false,
         filters: [{ name: 'Video Files', extensions: ['mp4', 'webm', 'mkv'] }],
       });
+      if (!selected || typeof selected !== 'string') return;
 
-      if (selected) {
-        setVideoLoading(true);
-        const src = await convertFileSrc(selected);
-        setVideoSrc(src);
-        setSubtitleCues([]);
+      setVideoLoading(true);
+      const fileName = selected.split(/[\\/]/).pop() ?? selected;
+
+      // Persist (or reuse) the Clip row so its 100LS state can accrue.
+      const existing = await invoke<VideoRow | null>('get_video_by_path', {
+        filePath: selected,
+      });
+      const videoId = existing
+        ? existing.id
+        : await invoke<number>('insert_video', { filePath: selected, fileName });
+
+      const src = await convertFileSrc(selected);
+      setVideoSrc(src);
+      setSubtitleCues([]);
+      setNativeCues([]);
+
+      // Offer to attach a Target-language subtitle for this Clip.
+      const selectedSub = await open({
+        multiple: false,
+        filters: [{ name: 'Subtitle Files', extensions: ['srt', 'ass'] }],
+      });
+      if (selectedSub && typeof selectedSub === 'string') {
+        const parsed = await readSubtitleFile(selectedSub);
+        if (parsed) {
+          setSubtitleCues(parsed.cues);
+          await invoke('insert_subtitle', {
+            videoId,
+            format: parsed.format,
+            language: null,
+            contentRaw: parsed.content,
+            role: 'target',
+            isGenerated: false,
+          });
+        }
       }
+
+      const seedStep = existing?.current_step ?? 1;
+      const seedVideo: VideoInfo = {
+        id: videoId,
+        fileName,
+        filePath: selected,
+        watchCount: 0,
+        lastWatchedAt: null,
+        progressPercent: 0,
+        currentStep: seedStep,
+        passCount: existing?.pass_count ?? 0,
+        passTarget: existing?.pass_target ?? 100,
+        needsWorkCount: 0,
+      };
+      setCurrentVideo(seedVideo);
+      setSubtitleMode(defaultSubtitleModeForStep(seedStep));
+      await learning.load(videoId, {
+        currentStep: seedStep,
+        passCount: seedVideo.passCount,
+        passTarget: seedVideo.passTarget,
+      });
+      await progress.loadVideoList();
+      launchSurface('mini');
     } catch (err) {
-      console.error('Failed to open video:', err);
+      console.error('Failed to import video:', err);
     } finally {
       setVideoLoading(false);
     }
-  }, []);
-
-  const launchSurface = useCallback((target: PopoverSurface) => {
-    setSurface(target);
-    setPopoverVisible(false);
-  }, []);
+  }, [readSubtitleFile, learning, progress, launchSurface]);
 
   const handleVideoSelect = useCallback(
-    (video: VideoInfo) => {
+    async (video: VideoInfo) => {
       setCurrentVideo(video);
-      setVideoSrc(null);
       setSubtitleCues([]);
+      setNativeCues([]);
+      setSubtitleMode(defaultSubtitleModeForStep(video.currentStep));
       launchSurface('mini');
+      try {
+        const src = await convertFileSrc(video.filePath);
+        setVideoSrc(src);
+        await loadSubtitlesForVideo(video.id);
+        await learning.load(video.id, {
+          currentStep: video.currentStep,
+          passCount: video.passCount,
+          passTarget: video.passTarget,
+        });
+      } catch (err) {
+        console.error('Failed to load selected clip:', err);
+      }
     },
-    [launchSurface],
+    [launchSurface, loadSubtitlesForVideo, learning],
   );
 
   const togglePopover = useCallback(() => {
@@ -195,6 +397,120 @@ function AppContent() {
   const toggleClickThrough = useCallback(() => {
     setIsClickThrough((prev) => !prev);
   }, []);
+
+  const cycleSubtitleMode = useCallback(() => {
+    setSubtitleMode((prev) => {
+      const idx = SUBTITLE_MODE_ORDER.indexOf(prev);
+      return SUBTITLE_MODE_ORDER[(idx + 1) % SUBTITLE_MODE_ORDER.length];
+    });
+  }, []);
+
+  // Boss-key (panic): one shortcut hides every surface AND pauses AND mutes;
+  // the same shortcut restores the prior window, mute state, and playback.
+  const panicRef = useRef({ active: false, wasPlaying: false, wasMuted: false });
+  const handlePanicHide = useCallback(() => {
+    const video = videoElementRef.current;
+    const st = panicRef.current;
+    if (!st.active) {
+      if (video) {
+        st.wasPlaying = !video.paused;
+        st.wasMuted = video.muted;
+        video.pause();
+        video.muted = true;
+      }
+      st.active = true;
+      setPopoverVisible(false);
+      setMainWindowVisible(false).catch(() => {});
+    } else {
+      st.active = false;
+      setMainWindowVisible(true).catch(() => {});
+      if (video) {
+        video.muted = st.wasMuted;
+        if (st.wasPlaying) void video.play().catch(() => {});
+      }
+    }
+  }, []);
+
+  // Audio-only (ghost): hide the window but keep audio playing — for Step-1
+  // blind listening and Step-5 by-ear shadowing with no on-screen footprint.
+  const audioOnlyRef = useRef(false);
+  const handleToggleAudioOnly = useCallback(() => {
+    const next = !audioOnlyRef.current;
+    audioOnlyRef.current = next;
+    if (next) setPopoverVisible(false);
+    setMainWindowVisible(!next).catch(() => {});
+  }, []);
+
+  // Drill mode (Step 4): auto-loop a single line. Snapping the A–B loop to a
+  // cue and starting it works because setAPoint → setBPoint → startLoop are
+  // composed functional state updates that resolve in order.
+  const snapDrillToCue = useCallback(
+    (index: number) => {
+      const cue = subtitleCues[index];
+      if (!cue) return;
+      drilledCueRef.current = index;
+      abLoop.setAPoint(cue.startTime);
+      abLoop.setBPoint(cue.endTime);
+      abLoop.startLoop();
+    },
+    [subtitleCues, abLoop],
+  );
+
+  const handleToggleDrillMode = useCallback(() => {
+    setDrillMode((on) => {
+      if (!on) {
+        if (activeCueIndex >= 0) snapDrillToCue(activeCueIndex);
+        return true;
+      }
+      abLoop.clearLoop();
+      drilledCueRef.current = -1;
+      return false;
+    });
+  }, [activeCueIndex, snapDrillToCue, abLoop]);
+
+  // Mark / unmark the current line as Needs-work (待加强).
+  const toggleNeedsWorkCurrent = useCallback(() => {
+    if (currentVideo && activeCueIndex >= 0) {
+      learning.toggleNeedsWork(currentVideo.id, activeCueIndex);
+    }
+  }, [currentVideo, activeCueIndex, learning]);
+
+  // Set the Clip's advisory Step, and follow it with the Step's default
+  // subtitle mode (overridable afterwards with the `c` shortcut).
+  const handleSetStep = useCallback(
+    (s: number) => {
+      if (!currentVideo) return;
+      learning.setStep(currentVideo.id, s);
+      setSubtitleMode(defaultSubtitleModeForStep(s));
+    },
+    [currentVideo, learning],
+  );
+
+  const handleAdjustPass = useCallback(
+    (delta: number) => {
+      if (currentVideo) learning.adjustPass(currentVideo.id, delta);
+    },
+    [currentVideo, learning],
+  );
+
+  // Jump playback to a cue (Needs-work review). If a player surface is live,
+  // seek immediately; otherwise stash the time and launch the mini surface,
+  // where the binding effect applies it once the video loads.
+  const handleSeekToCue = useCallback(
+    (cueIndex: number) => {
+      const cue = subtitleCues[cueIndex];
+      if (!cue) return;
+      const video = videoElementRef.current;
+      if (video && surface !== 'popover') {
+        video.currentTime = cue.startTime;
+        void video.play().catch(() => {});
+      } else {
+        pendingSeekRef.current = cue.startTime;
+        launchSurface('mini');
+      }
+    },
+    [subtitleCues, surface, launchSurface],
+  );
 
   const advanceABLoop = useCallback(() => {
     switch (abLoop.status) {
@@ -246,21 +562,27 @@ function AppContent() {
 
     onPreviousSubtitle: useCallback(() => {
       if (activeCueIndex > 0) {
-        const video = videoElementRef.current;
-        if (video) {
-          video.currentTime = subtitleCues[activeCueIndex - 1].startTime;
+        const newIndex = activeCueIndex - 1;
+        if (drillMode) {
+          snapDrillToCue(newIndex);
+        } else {
+          const video = videoElementRef.current;
+          if (video) video.currentTime = subtitleCues[newIndex].startTime;
         }
       }
-    }, [activeCueIndex, subtitleCues]),
+    }, [activeCueIndex, subtitleCues, drillMode, snapDrillToCue]),
 
     onNextSubtitle: useCallback(() => {
       if (activeCueIndex < subtitleCues.length - 1) {
-        const video = videoElementRef.current;
-        if (video) {
-          video.currentTime = subtitleCues[activeCueIndex + 1].startTime;
+        const newIndex = activeCueIndex + 1;
+        if (drillMode) {
+          snapDrillToCue(newIndex);
+        } else {
+          const video = videoElementRef.current;
+          if (video) video.currentTime = subtitleCues[newIndex].startTime;
         }
       }
-    }, [activeCueIndex, subtitleCues]),
+    }, [activeCueIndex, subtitleCues, drillMode, snapDrillToCue]),
 
     onSetAPoint: useCallback(() => {
       const time = videoElementRef.current?.currentTime ?? 0;
@@ -309,6 +631,16 @@ function AppContent() {
       setPopoverVisible(true);
       setPopoverSubscreen('settings');
     }, []),
+
+    onCycleSubtitleMode: cycleSubtitleMode,
+
+    onToggleDrillMode: handleToggleDrillMode,
+
+    onToggleNeedsWork: toggleNeedsWorkCurrent,
+
+    onPanicHide: handlePanicHide,
+
+    onToggleAudioOnly: handleToggleAudioOnly,
   };
 
   const { osdMessage } = useKeyboardShortcuts(shortcutCallbacks);
@@ -363,6 +695,94 @@ function AppContent() {
     };
   }, [launchSurface]);
 
+  // Hybrid Native subtitle: when Native/Dual is requested but no real Native
+  // track exists, lazily LLM-translate the active line (ADR-0002).
+  const targetActiveCue =
+    activeCueIndex >= 0 && activeCueIndex < subtitleCues.length
+      ? subtitleCues[activeCueIndex]
+      : null;
+  const needsLlmNative =
+    (subtitleMode === 'native' || subtitleMode === 'dual') &&
+    nativeCues.length === 0 &&
+    subtitleCues.length > 0;
+  const llmNativeMap = useNativeTranslation({
+    activeCue: targetActiveCue,
+    enabled: needsLlmNative,
+  });
+
+  // Active cue index within the Native track (the target index from
+  // useVideoSync does not apply when Native cues are rendered).
+  const nativeActiveIndex = useMemo(() => {
+    if (nativeCues.length === 0) return -1;
+    return nativeCues.findIndex(
+      (c) => currentTime >= c.startTime && currentTime < c.endTime,
+    );
+  }, [nativeCues, currentTime]);
+
+  // For Dual mode, map each Target cue's text to the Native cue that overlaps
+  // its time range, so the renderer can show the translation beneath.
+  const dualTranslationMap = useMemo(() => {
+    if (subtitleMode !== 'dual' || nativeCues.length === 0) return undefined;
+    const map = new Map<string, string>();
+    for (const t of subtitleCues) {
+      const mid = (t.startTime + t.endTime) / 2;
+      const n = nativeCues.find((nc) => mid >= nc.startTime && mid < nc.endTime);
+      if (n) map.set(t.text, n.text);
+    }
+    return map;
+  }, [subtitleMode, subtitleCues, nativeCues]);
+
+  // Resolve the subtitle mode into concrete renderer inputs. `null` = Off.
+  const subtitleRender = useMemo(() => {
+    switch (subtitleMode) {
+      case 'off':
+        return null;
+      case 'native':
+        // Real Native track → pure native line. Otherwise show the Target line
+        // (non-clickable) with the LLM-generated native translation beneath.
+        return nativeCues.length
+          ? {
+              cues: nativeCues,
+              activeCueIndex: nativeActiveIndex,
+              displayMode: 'plain' as DisplayMode,
+              clickable: false,
+              translationMap: undefined,
+            }
+          : {
+              cues: subtitleCues,
+              activeCueIndex,
+              displayMode: 'plain-translation' as DisplayMode,
+              clickable: false,
+              translationMap: llmNativeMap,
+            };
+      case 'dual':
+        return {
+          cues: subtitleCues,
+          activeCueIndex,
+          displayMode: 'word-segmented-translation' as DisplayMode,
+          clickable: true,
+          translationMap: nativeCues.length ? dualTranslationMap : llmNativeMap,
+        };
+      case 'target':
+      default:
+        return {
+          cues: subtitleCues,
+          activeCueIndex,
+          displayMode: 'word-segmented' as DisplayMode,
+          clickable: true,
+          translationMap: undefined,
+        };
+    }
+  }, [
+    subtitleMode,
+    subtitleCues,
+    nativeCues,
+    activeCueIndex,
+    nativeActiveIndex,
+    dualTranslationMap,
+    llmNativeMap,
+  ]);
+
   const renderOsd = () => {
     const messages = [osdMessage, abLoop.osdMessage, playbackRate.osdMessage].filter(
       (m): m is string => m !== null,
@@ -399,6 +819,14 @@ function AppContent() {
           onCycleSpeed={cycleSpeed}
           subscreen={popoverSubscreen}
           onSubscreenChange={setPopoverSubscreen}
+          learningStep={learning.step}
+          passCount={learning.passCount}
+          passTarget={learning.passTarget}
+          lines={learning.lines}
+          targetCues={subtitleCues}
+          onSetStep={handleSetStep}
+          onAdjustPass={handleAdjustPass}
+          onSeekToCue={handleSeekToCue}
         />
       )}
     </AnimatePresence>
@@ -407,7 +835,10 @@ function AppContent() {
   const renderPlayer = () => {
     if (surface === 'popover') return null;
     return (
-      <div style={styles.playerContainer} data-testid="player-page">
+      <div
+        style={{ ...styles.playerContainer, opacity: overlayOpacity }}
+        data-testid="player-page"
+      >
         {renderOsd()}
 
         <PlayerSurface
@@ -418,20 +849,21 @@ function AppContent() {
           playbackRate={playbackRate.currentRate}
           onCycleSpeed={cycleSpeed}
           subtitleContent={
-            subtitleCues.length > 0 ? (
+            subtitleRender && subtitleRender.cues.length > 0 ? (
               <SubtitleRenderer
-                cues={subtitleCues}
-                activeCueIndex={activeCueIndex}
+                cues={subtitleRender.cues}
+                activeCueIndex={subtitleRender.activeCueIndex}
                 currentTime={currentTime}
-                displayMode={displayMode}
-                onWordClick={handleWordClick}
+                displayMode={subtitleRender.displayMode}
+                onWordClick={subtitleRender.clickable ? handleWordClick : undefined}
+                translationMap={subtitleRender.translationMap}
                 variant={surface === 'subtitle-bar' ? 'bar' : 'overlay'}
               />
             ) : undefined
           }
         >
           <div style={styles.playerWrapper}>
-            <VideoPlayer ref={playerRef} />
+            <VideoPlayer ref={playerRef} src={videoSrc} />
 
             {videoLoading && <LoadingSpinner message="Loading video..." />}
             {subtitleLoading && <LoadingSpinner message="Loading subtitles..." />}
@@ -449,6 +881,20 @@ function AppContent() {
                 )}
               </div>
             )}
+
+            {currentVideo && (
+              <div style={styles.learningReadout} data-testid="learning-readout">
+                Step {learning.step}{' '}
+                <span style={styles.learningReadoutNum}>
+                  · {learning.passCount}/{learning.passTarget}
+                </span>
+                {drillMode && <span style={styles.learningReadoutDrill}> · Drill</span>}
+              </div>
+            )}
+
+            <div style={styles.subtitleModeIndicator} data-testid="subtitle-mode-indicator">
+              {SUBTITLE_MODE_LABEL[subtitleMode]}
+            </div>
 
             <div style={styles.playbackRateIndicator} data-testid="playback-rate-indicator">
               {playbackRate.currentRate}x
@@ -480,8 +926,41 @@ function AppContent() {
     const video = document.querySelector<HTMLVideoElement>('video');
     if (video) {
       videoElementRef.current = video;
+      // Apply a Needs-work jump that was requested from the popover.
+      if (pendingSeekRef.current != null) {
+        const applyPending = () => {
+          if (pendingSeekRef.current != null) {
+            video.currentTime = pendingSeekRef.current;
+            pendingSeekRef.current = null;
+            void video.play().catch(() => {});
+          }
+        };
+        if (video.readyState >= 1) {
+          applyPending();
+        } else {
+          video.addEventListener('loadedmetadata', applyPending, { once: true });
+        }
+      }
     }
   }, [surface, videoSrc]);
+
+  // Step-5 Pass auto-increment (ADR-0001): reaching the clip end while the Clip
+  // is on Step 5 counts one whole-clip shadowing Pass. The 'ended' event only
+  // fires at a natural end-of-clip, so it is a faithful "played to the end"
+  // signal; manual +/- correction lives in the 100LS controls.
+  useEffect(() => {
+    if (surface === 'popover') return;
+    const video = videoElementRef.current;
+    if (!video) return;
+    const handleEnded = () => {
+      const id = currentVideoIdRef.current;
+      if (id != null && stepRef.current === 5) {
+        learning.incrementPass(id);
+      }
+    };
+    video.addEventListener('ended', handleEnded);
+    return () => video.removeEventListener('ended', handleEnded);
+  }, [surface, videoSrc, learning.incrementPass]);
 
   return (
     <div style={styles.appRoot} data-testid="app-root">
@@ -579,6 +1058,40 @@ const styles: Record<string, React.CSSProperties> = {
     borderRadius: 'var(--radius-pill)',
     fontSize: 'var(--font-size-sm)',
     fontFamily: 'var(--font-mono)',
+    fontWeight: 500,
+  },
+  // Minimal 100LS readout for the mini surface: current Step + Pass progress.
+  learningReadout: {
+    position: 'absolute',
+    top: '12px',
+    left: '12px',
+    padding: '4px 12px',
+    backgroundColor: 'var(--overlay)',
+    color: 'var(--text-secondary)',
+    borderRadius: 'var(--radius-pill)',
+    fontSize: 'var(--font-size-sm)',
+    fontWeight: 500,
+  },
+  learningReadoutNum: {
+    fontFamily: 'var(--font-mono)',
+  },
+  // Drill mode is the one moment this readout lights Iris — it's a transient
+  // working state, and no live subtitle word competes for the accent here.
+  learningReadoutDrill: {
+    color: 'var(--accent)',
+  },
+  // Subtitle mode (Off/Native/Target/Dual) — a quiet caption pill, centered
+  // bottom, so the learner always knows which track is showing.
+  subtitleModeIndicator: {
+    position: 'absolute',
+    bottom: '80px',
+    left: '50%',
+    transform: 'translateX(-50%)',
+    padding: '4px 12px',
+    backgroundColor: 'var(--overlay)',
+    color: 'var(--text-secondary)',
+    borderRadius: 'var(--radius-pill)',
+    fontSize: 'var(--font-size-sm)',
     fontWeight: 500,
   },
 };

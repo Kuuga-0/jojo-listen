@@ -26,6 +26,14 @@ export interface VideoPlayerHandle {
 export interface VideoPlayerProps {
   onSubtitleCuesLoaded?: (cues: SubtitleCue[]) => void;
   className?: string;
+  /**
+   * Controlled mode. When provided (even as `null`), App owns the import +
+   * subtitle pipeline and this component renders only the bare <video>
+   * element — no internal import buttons, transport, or progress chrome — so
+   * the mini / subtitle-bar surfaces stay clean (PlayerSurface supplies its
+   * own transport and the App-level SubtitleRenderer draws the line).
+   */
+  src?: string | null;
 }
 
 function formatDisplayTime(seconds: number): string {
@@ -40,7 +48,8 @@ function formatDisplayTime(seconds: number): string {
 }
 
 export const VideoPlayer = forwardRef<VideoPlayerHandle, VideoPlayerProps>(
-  function VideoPlayer({ onSubtitleCuesLoaded, className }, ref) {
+  function VideoPlayer({ onSubtitleCuesLoaded, className, src }, ref) {
+    const isControlled = src !== undefined;
     const videoRef = useRef<HTMLVideoElement>(null);
     const [playbackState, setPlaybackState] = useState<PlaybackState>('idle');
     const [videoSrc, setVideoSrc] = useState<string | null>(null);
@@ -234,6 +243,34 @@ export const VideoPlayer = forwardRef<VideoPlayerHandle, VideoPlayerProps>(
       setIsLoading(false);
     }, []);
 
+    // Controlled mode: render only the bare video element. App drives src,
+    // play/pause (via the imperative handle), and the subtitle line.
+    if (isControlled) {
+      return (
+        <div className={className} style={styles.controlledRoot}>
+          {src ? (
+            <video
+              ref={videoRef}
+              src={src}
+              style={styles.controlledVideo}
+              onLoadedMetadata={handleLoadedMetadata}
+              onPlay={handlePlay}
+              onPause={handlePause}
+              onEnded={handleEnded}
+              onError={handleVideoError}
+              onWaiting={handleWaiting}
+              onCanPlay={handleCanPlay}
+              data-testid="controlled-video"
+            />
+          ) : (
+            <div style={styles.placeholder} data-testid="controlled-empty">
+              No clip loaded
+            </div>
+          )}
+        </div>
+      );
+    }
+
     const progress = duration > 0 ? (currentTime / duration) * 100 : 0;
 
     return (
@@ -356,6 +393,17 @@ export const VideoPlayer = forwardRef<VideoPlayerHandle, VideoPlayerProps>(
 VideoPlayer.displayName = 'VideoPlayer';
 
 const styles: Record<string, React.CSSProperties> = {
+  // Controlled mode fills its parent (the PlayerSurface video slot).
+  controlledRoot: {
+    width: '100%',
+    height: '100%',
+  },
+  controlledVideo: {
+    width: '100%',
+    height: '100%',
+    objectFit: 'contain',
+    backgroundColor: 'var(--bg-primary)',
+  },
   container: {
     padding: '16px',
     maxWidth: '800px',

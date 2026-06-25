@@ -13,7 +13,7 @@ static DB_PATH: std::sync::OnceLock<PathBuf> = std::sync::OnceLock::new();
 pub fn init(db_path: &PathBuf) -> Result<Connection> {
     DB_PATH.set(db_path.clone()).ok();
     let conn = Connection::open(db_path)?;
-    run_migrations(&conn, db_path.parent().unwrap())?;
+    run_migrations(&conn)?;
     Ok(conn)
 }
 
@@ -34,7 +34,8 @@ pub fn insert_video(conn: &Connection, file_path: &str, file_name: &str) -> Resu
 
 pub fn get_video_by_path(conn: &Connection, file_path: &str) -> Result<Option<Video>> {
     let mut stmt = conn.prepare(
-        "SELECT id, file_path, file_name, duration, created_at, last_watched_at, watch_count
+        "SELECT id, file_path, file_name, duration, created_at, last_watched_at, watch_count,
+                current_step, pass_count, pass_target
          FROM videos WHERE file_path = ?1",
     )?;
     let mut rows = stmt.query([file_path])?;
@@ -47,10 +48,114 @@ pub fn get_video_by_path(conn: &Connection, file_path: &str) -> Result<Option<Vi
             created_at: row.get(4)?,
             last_watched_at: row.get(5)?,
             watch_count: row.get(6)?,
+            current_step: row.get(7)?,
+            pass_count: row.get(8)?,
+            pass_target: row.get(9)?,
         }))
     } else {
         Ok(None)
     }
+}
+
+// ============== 100LS Clip Learning State ==============
+
+/// Set the advisory current Step (clamped to 1..=5) for a Clip.
+pub fn set_clip_step(conn: &Connection, video_id: i64, step: i32) -> Result<()> {
+    let step = step.clamp(1, 5);
+    conn.execute(
+        "UPDATE videos SET current_step = ?1 WHERE id = ?2",
+        rusqlite::params![step, video_id],
+    )?;
+    Ok(())
+}
+
+/// Increment the whole-clip Pass count by one and return the new value.
+pub fn increment_pass(conn: &Connection, video_id: i64) -> Result<i32> {
+    conn.execute(
+        "UPDATE videos SET pass_count = pass_count + 1 WHERE id = ?1",
+        [video_id],
+    )?;
+    conn.query_row(
+        "SELECT pass_count FROM videos WHERE id = ?1",
+        [video_id],
+        |r| r.get(0),
+    )
+}
+
+/// Set the Pass count directly (for manual +/- correction).
+pub fn set_pass_count(conn: &Connection, video_id: i64, pass_count: i32) -> Result<()> {
+    let pass_count = pass_count.max(0);
+    conn.execute(
+        "UPDATE videos SET pass_count = ?1 WHERE id = ?2",
+        rusqlite::params![pass_count, video_id],
+    )?;
+    Ok(())
+}
+
+/// Set the Pass target (the "100"); kept configurable per Clip.
+pub fn set_pass_target(conn: &Connection, video_id: i64, pass_target: i32) -> Result<()> {
+    let pass_target = pass_target.max(1);
+    conn.execute(
+        "UPDATE videos SET pass_target = ?1 WHERE id = ?2",
+        rusqlite::params![pass_target, video_id],
+    )?;
+    Ok(())
+}
+
+// ============== Line Progress (Step-4 drilling + Needs-work) ==============
+
+/// Increment a line's Drill count by one and return the new value.
+pub fn increment_drill(conn: &Connection, video_id: i64, cue_index: i32) -> Result<i32> {
+    conn.execute(
+        "INSERT INTO line_progress (video_id, cue_index, drill_count)
+         VALUES (?1, ?2, 1)
+         ON CONFLICT(video_id, cue_index) DO UPDATE SET
+            drill_count = drill_count + 1,
+            updated_at = datetime('now')",
+        rusqlite::params![video_id, cue_index],
+    )?;
+    conn.query_row(
+        "SELECT drill_count FROM line_progress WHERE video_id = ?1 AND cue_index = ?2",
+        rusqlite::params![video_id, cue_index],
+        |r| r.get(0),
+    )
+}
+
+/// Mark / unmark a line as Needs-work (待加强).
+pub fn set_needs_work(
+    conn: &Connection,
+    video_id: i64,
+    cue_index: i32,
+    needs_work: bool,
+) -> Result<()> {
+    conn.execute(
+        "INSERT INTO line_progress (video_id, cue_index, needs_work)
+         VALUES (?1, ?2, ?3)
+         ON CONFLICT(video_id, cue_index) DO UPDATE SET
+            needs_work = ?3,
+            updated_at = datetime('now')",
+        rusqlite::params![video_id, cue_index, needs_work],
+    )?;
+    Ok(())
+}
+
+/// All line-progress rows for a Clip, ordered by cue index.
+pub fn get_line_progress(conn: &Connection, video_id: i64) -> Result<Vec<LineProgress>> {
+    let mut stmt = conn.prepare(
+        "SELECT id, video_id, cue_index, drill_count, needs_work, updated_at
+         FROM line_progress WHERE video_id = ?1 ORDER BY cue_index",
+    )?;
+    let rows = stmt.query_map([video_id], |row| {
+        Ok(LineProgress {
+            id: row.get(0)?,
+            video_id: row.get(1)?,
+            cue_index: row.get(2)?,
+            drill_count: row.get(3)?,
+            needs_work: row.get(4)?,
+            updated_at: row.get(5)?,
+        })
+    })?;
+    rows.collect()
 }
 
 pub fn update_video_duration(conn: &Connection, video_id: i64, duration: f64) -> Result<()> {
@@ -77,17 +182,27 @@ pub fn insert_subtitle(
     format: &str,
     language: Option<&str>,
     content_raw: &str,
+    role: Option<&str>,
+    is_generated: bool,
 ) -> Result<i64> {
+    // One track per (video, role): re-importing a Native/Target track replaces it.
+    if let Some(r) = role {
+        conn.execute(
+            "DELETE FROM subtitles WHERE video_id = ?1 AND role = ?2",
+            rusqlite::params![video_id, r],
+        )?;
+    }
     conn.execute(
-        "INSERT INTO subtitles (video_id, format, language, content_raw) VALUES (?1, ?2, ?3, ?4)",
-        rusqlite::params![video_id, format, language, content_raw],
+        "INSERT INTO subtitles (video_id, format, language, content_raw, role, is_generated)
+         VALUES (?1, ?2, ?3, ?4, ?5, ?6)",
+        rusqlite::params![video_id, format, language, content_raw, role, is_generated],
     )?;
     Ok(conn.last_insert_rowid())
 }
 
 pub fn get_subtitles_by_video(conn: &Connection, video_id: i64) -> Result<Vec<Subtitle>> {
     let mut stmt = conn.prepare(
-        "SELECT id, video_id, format, language, content_raw, created_at
+        "SELECT id, video_id, format, language, content_raw, created_at, role, is_generated
          FROM subtitles WHERE video_id = ?1",
     )?;
     let rows = stmt.query_map([video_id], |row| {
@@ -98,6 +213,8 @@ pub fn get_subtitles_by_video(conn: &Connection, video_id: i64) -> Result<Vec<Su
             language: row.get(3)?,
             content_raw: row.get(4)?,
             created_at: row.get(5)?,
+            role: row.get(6)?,
+            is_generated: row.get(7)?,
         })
     })?;
     rows.collect()
@@ -162,8 +279,10 @@ pub fn get_llm_cache(conn: &Connection, subtitle_text_hash: &str) -> Result<Opti
 }
 
 pub fn insert_llm_cache(conn: &Connection, subtitle_text_hash: &str, llm_response_json: &str) -> Result<i64> {
+    // Upsert: re-caching the same hash replaces the stored payload.
     conn.execute(
-        "INSERT INTO llm_cache (subtitle_text_hash, llm_response_json) VALUES (?1, ?2)",
+        "INSERT INTO llm_cache (subtitle_text_hash, llm_response_json) VALUES (?1, ?2)
+         ON CONFLICT(subtitle_text_hash) DO UPDATE SET llm_response_json = ?2",
         [subtitle_text_hash, llm_response_json],
     )?;
     Ok(conn.last_insert_rowid())
@@ -232,31 +351,18 @@ pub fn get_setting(conn: &Connection, key: &str) -> Result<Option<String>> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use std::fs;
-    use tempfile::{tempdir, TempDir};
 
-    // Return TempDir so the directory stays alive for the test's lifetime.
-    // Returning PathBuf drops the guard immediately and SQLite sees a readonly fs.
-    fn create_test_db() -> (Connection, TempDir) {
-        let dir = tempdir().unwrap();
-        let db_path = dir.path().join("test.db");
-        let conn = Connection::open(&db_path).unwrap();
-
-        let migrations_dir = dir.path().join("migrations");
-        fs::create_dir_all(&migrations_dir).unwrap();
-        fs::write(
-            migrations_dir.join("001_initial.sql"),
-            include_str!("../../migrations/001_initial.sql"),
-        )
-        .unwrap();
-
-        run_migrations(&conn, dir.path()).unwrap();
-        (conn, dir)
+    // In-memory DB with all embedded migrations applied. Connection stays open
+    // for the test's lifetime, so the schema persists.
+    fn create_test_db() -> Connection {
+        let conn = Connection::open_in_memory().unwrap();
+        run_migrations(&conn).unwrap();
+        conn
     }
 
     #[test]
     fn test_video_crud() {
-        let (conn, _dir) = create_test_db();
+        let conn = create_test_db();
 
         let id = insert_video(&conn, "/path/to/video.mp4", "video.mp4").unwrap();
         assert!(id > 0);
@@ -266,11 +372,15 @@ mod tests {
         let v = video.unwrap();
         assert_eq!(v.file_name, "video.mp4");
         assert_eq!(v.watch_count, 0);
+        // 100LS defaults from migration 002.
+        assert_eq!(v.current_step, 1);
+        assert_eq!(v.pass_count, 0);
+        assert_eq!(v.pass_target, 100);
     }
 
     #[test]
     fn test_watch_progress_upsert() {
-        let (conn, _dir) = create_test_db();
+        let conn = create_test_db();
 
         let video_id = insert_video(&conn, "/test.mp4", "test.mp4").unwrap();
 
@@ -284,7 +394,7 @@ mod tests {
 
     #[test]
     fn test_settings_crud() {
-        let (conn, _dir) = create_test_db();
+        let conn = create_test_db();
 
         set_setting(&conn, "playback_rate", "1.5").unwrap();
         let value = get_setting(&conn, "playback_rate").unwrap();
@@ -297,7 +407,7 @@ mod tests {
 
     #[test]
     fn test_llm_cache_crud() {
-        let (conn, _dir) = create_test_db();
+        let conn = create_test_db();
 
         let hash = "abc123";
         let response = r#"{"translation": "hello"}"#;
@@ -310,7 +420,7 @@ mod tests {
 
     #[test]
     fn test_ab_loop_crud() {
-        let (conn, _dir) = create_test_db();
+        let conn = create_test_db();
 
         let video_id = insert_video(&conn, "/loop_test.mp4", "loop_test.mp4").unwrap();
 
@@ -325,5 +435,70 @@ mod tests {
         delete_ab_loop(&conn, loop_id).unwrap();
         let loops = get_ab_loops_by_video(&conn, video_id).unwrap();
         assert!(loops.is_empty());
+    }
+
+    #[test]
+    fn test_clip_step_and_pass_state() {
+        let conn = create_test_db();
+        let video_id = insert_video(&conn, "/clip.mp4", "clip.mp4").unwrap();
+
+        set_clip_step(&conn, video_id, 5).unwrap();
+        // Out-of-range steps are clamped.
+        set_clip_step(&conn, video_id, 99).unwrap();
+        let v = get_video_by_path(&conn, "/clip.mp4").unwrap().unwrap();
+        assert_eq!(v.current_step, 5);
+
+        assert_eq!(increment_pass(&conn, video_id).unwrap(), 1);
+        assert_eq!(increment_pass(&conn, video_id).unwrap(), 2);
+        set_pass_count(&conn, video_id, 1).unwrap();
+        let v = get_video_by_path(&conn, "/clip.mp4").unwrap().unwrap();
+        assert_eq!(v.pass_count, 1);
+
+        set_pass_target(&conn, video_id, 50).unwrap();
+        let v = get_video_by_path(&conn, "/clip.mp4").unwrap().unwrap();
+        assert_eq!(v.pass_target, 50);
+    }
+
+    #[test]
+    fn test_line_progress_drill_and_needs_work() {
+        let conn = create_test_db();
+        let video_id = insert_video(&conn, "/drill.mp4", "drill.mp4").unwrap();
+
+        assert_eq!(increment_drill(&conn, video_id, 3).unwrap(), 1);
+        assert_eq!(increment_drill(&conn, video_id, 3).unwrap(), 2);
+        set_needs_work(&conn, video_id, 3, true).unwrap();
+        set_needs_work(&conn, video_id, 7, true).unwrap();
+
+        let lines = get_line_progress(&conn, video_id).unwrap();
+        assert_eq!(lines.len(), 2);
+        assert_eq!(lines[0].cue_index, 3);
+        assert_eq!(lines[0].drill_count, 2);
+        assert!(lines[0].needs_work);
+        assert_eq!(lines[1].cue_index, 7);
+        assert_eq!(lines[1].drill_count, 0);
+        assert!(lines[1].needs_work);
+    }
+
+    #[test]
+    fn test_subtitle_roles_replace_per_role() {
+        let conn = create_test_db();
+        let video_id = insert_video(&conn, "/subs.mp4", "subs.mp4").unwrap();
+
+        insert_subtitle(&conn, video_id, "srt", Some("en"), "target v1", Some("target"), false)
+            .unwrap();
+        insert_subtitle(&conn, video_id, "srt", Some("zh"), "native v1", Some("native"), true)
+            .unwrap();
+        // Re-importing the target track replaces the old one (one track per role).
+        insert_subtitle(&conn, video_id, "srt", Some("en"), "target v2", Some("target"), false)
+            .unwrap();
+
+        let subs = get_subtitles_by_video(&conn, video_id).unwrap();
+        assert_eq!(subs.len(), 2);
+        let target = subs.iter().find(|s| s.role.as_deref() == Some("target")).unwrap();
+        assert_eq!(target.content_raw, "target v2");
+        assert!(!target.is_generated);
+        let native = subs.iter().find(|s| s.role.as_deref() == Some("native")).unwrap();
+        assert_eq!(native.content_raw, "native v1");
+        assert!(native.is_generated);
     }
 }

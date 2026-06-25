@@ -14,6 +14,8 @@ interface Settings {
   subtitleMode: SubtitleMode;
   playbackSpeed: PlaybackSpeed;
   osdEnabled: boolean;
+  /** Overlay opacity for the player surfaces (covert blend-in), 0.1–1. */
+  overlayOpacity: number;
 }
 
 const DEFAULT_SETTINGS: Settings = {
@@ -22,6 +24,7 @@ const DEFAULT_SETTINGS: Settings = {
   subtitleMode: 'word-segmented',
   playbackSpeed: 1.0,
   osdEnabled: true,
+  overlayOpacity: 1,
 };
 
 interface Keybinding {
@@ -87,13 +90,17 @@ export function SettingsPanel({ onBack }: SettingsPanelProps) {
 
   const loadSettings = async () => {
     try {
-      const [apiUrl, model, subtitleMode, playbackSpeed, osdEnabled] = await Promise.all([
-        invoke<string | null>('get_setting', { key: 'api_url' }),
-        invoke<string | null>('get_setting', { key: 'model' }),
-        invoke<string | null>('get_setting', { key: 'subtitle_mode' }),
-        invoke<string | null>('get_setting', { key: 'playback_speed' }),
-        invoke<string | null>('get_setting', { key: 'osd_enabled' }),
-      ]);
+      const [apiUrl, model, subtitleMode, playbackSpeed, osdEnabled, overlayOpacity] =
+        await Promise.all([
+          invoke<string | null>('get_setting', { key: 'api_url' }),
+          invoke<string | null>('get_setting', { key: 'model' }),
+          invoke<string | null>('get_setting', { key: 'subtitle_mode' }),
+          invoke<string | null>('get_setting', { key: 'playback_speed' }),
+          invoke<string | null>('get_setting', { key: 'osd_enabled' }),
+          invoke<string | null>('get_setting', { key: 'overlay_opacity' }),
+        ]);
+
+      const parsedOpacity = overlayOpacity ? parseFloat(overlayOpacity) : NaN;
 
       setSettings({
         apiUrl: apiUrl ?? DEFAULT_SETTINGS.apiUrl,
@@ -101,6 +108,9 @@ export function SettingsPanel({ onBack }: SettingsPanelProps) {
         subtitleMode: (subtitleMode as SubtitleMode) ?? DEFAULT_SETTINGS.subtitleMode,
         playbackSpeed: playbackSpeed ? parseFloat(playbackSpeed) as PlaybackSpeed : DEFAULT_SETTINGS.playbackSpeed,
         osdEnabled: osdEnabled !== 'false',
+        overlayOpacity: Number.isNaN(parsedOpacity)
+          ? DEFAULT_SETTINGS.overlayOpacity
+          : Math.min(1, Math.max(0.1, parsedOpacity)),
       });
     } catch (err) {
       console.error('Failed to load settings:', err);
@@ -190,6 +200,7 @@ export function SettingsPanel({ onBack }: SettingsPanelProps) {
         invoke('set_setting', { key: 'subtitle_mode', value: settings.subtitleMode }),
         invoke('set_setting', { key: 'playback_speed', value: String(settings.playbackSpeed) }),
         invoke('set_setting', { key: 'osd_enabled', value: String(settings.osdEnabled) }),
+        invoke('set_setting', { key: 'overlay_opacity', value: String(settings.overlayOpacity) }),
       ]);
 
       if (apiKey) {
@@ -417,6 +428,24 @@ export function SettingsPanel({ onBack }: SettingsPanelProps) {
               />
               Enable On-Screen Display (OSD)
             </label>
+          </div>
+
+          <div style={styles.field}>
+            <label style={styles.label} htmlFor="overlay-opacity">
+              Overlay opacity — {Math.round(settings.overlayOpacity * 100)}%
+            </label>
+            <input
+              id="overlay-opacity"
+              type="range"
+              min="0.1"
+              max="1"
+              step="0.05"
+              value={settings.overlayOpacity}
+              onChange={(e) =>
+                setSettings({ ...settings, overlayOpacity: parseFloat(e.target.value) })
+              }
+              data-testid="overlay-opacity-slider"
+            />
           </div>
         </section>
 

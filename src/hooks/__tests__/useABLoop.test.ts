@@ -512,6 +512,51 @@ describe('useABLoop', () => {
       expect(video.currentTime).toBe(5.0);
     });
 
+    it('fires onLoop once each time the loop wraps from B to A', () => {
+      const onLoop = vi.fn();
+      const { video, listeners } = createMockVideoElement();
+      const ref = { current: video };
+      const { result } = renderHook(() => useABLoop({ videoRef: ref, onLoop }));
+
+      act(() => {
+        result.current.setAPoint(5.0);
+      });
+      act(() => {
+        result.current.setBPoint(10.0);
+      });
+      act(() => {
+        result.current.startLoop();
+      });
+
+      const fireTimeupdate = () => {
+        const handlers = listeners['timeupdate'] ?? [];
+        handlers.forEach((h) => h(new Event('timeupdate')));
+      };
+
+      // First wrap.
+      video.currentTime = 9.6;
+      act(() => {
+        vi.advanceTimersByTime(250);
+        fireTimeupdate();
+      });
+      expect(onLoop).toHaveBeenCalledTimes(1);
+
+      // Within the 200ms cooldown, a second timeupdate must NOT re-count.
+      act(() => {
+        vi.advanceTimersByTime(50);
+        fireTimeupdate();
+      });
+      expect(onLoop).toHaveBeenCalledTimes(1);
+
+      // After the cooldown, a fresh wrap counts again.
+      video.currentTime = 9.6;
+      act(() => {
+        vi.advanceTimersByTime(250);
+        fireTimeupdate();
+      });
+      expect(onLoop).toHaveBeenCalledTimes(2);
+    });
+
     it('jumps to A when video is before A point', () => {
       const { video, listeners } = createMockVideoElement();
       const ref = { current: video };

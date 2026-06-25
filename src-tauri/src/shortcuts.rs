@@ -40,6 +40,9 @@ const SHORTCUTS: &[(&str, &str, &str)] = &[
     // Mode + overlay
     ("cycle_mode", "Control+Command+KeyS", "Control+Alt+KeyS"),
     ("toggle_click_through", "Control+Command+KeyT", "Control+Alt+KeyT"),
+    // Covert / stealth
+    ("panic_hide", "Control+Command+KeyH", "Control+Alt+KeyH"),
+    ("toggle_audio_only", "Control+Command+KeyO", "Control+Alt+KeyO"),
     // App-level
     ("open_settings", "Control+Command+Comma", "Control+Alt+Comma"),
     ("escape", "Control+Command+Escape", "Control+Alt+Escape"),
@@ -154,12 +157,11 @@ pub fn set_global_shortcuts_enabled(app: AppHandle, enabled: bool) -> Result<(),
 mod tests {
     use super::*;
 
-    /// Sanity check on the shortcut table itself. The PRD requires all 15
-    /// in-window actions to have global twins, plus the new toggle-popover
-    /// binding (16 total).
+    /// Sanity check on the shortcut table itself. The original 16 in-window /
+    /// global twins plus the two covert bindings (panic-hide, audio-only).
     #[test]
-    fn test_shortcut_table_has_16_entries() {
-        assert_eq!(SHORTCUTS.len(), 16);
+    fn test_shortcut_table_has_18_entries() {
+        assert_eq!(SHORTCUTS.len(), 18);
     }
 
     /// Each action id is unique and matches the frontend's dispatch map in

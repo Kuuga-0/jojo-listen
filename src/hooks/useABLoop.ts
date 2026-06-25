@@ -23,6 +23,13 @@ export interface ABLoopState {
 export interface UseABLoopOptions {
   videoRef: React.RefObject<HTMLVideoElement | null>;
   cues?: SubtitleCue[];
+  /**
+   * Fired once each time the loop wraps from B back to A (one completed
+   * repetition). Used by Step-4 Drill mode to count line repetitions. Deduped
+   * by the same 200ms cooldown that guards the jump, so a StrictMode
+   * double-invoke of the state updater fires it only once.
+   */
+  onLoop?: () => void;
 }
 
 export interface UseABLoopReturn extends ABLoopState {
@@ -74,7 +81,7 @@ function snapToEndTime(time: number, cues: SubtitleCue[]): number {
  * Uses dual detection (timeupdate + requestAnimationFrame) to ensure
  * the loop point is never missed, even at slow playback speeds.
  */
-export function useABLoop({ videoRef, cues }: UseABLoopOptions): UseABLoopReturn {
+export function useABLoop({ videoRef, cues, onLoop }: UseABLoopOptions): UseABLoopReturn {
   const [state, setState] = useState<ABLoopState>({
     status: 'idle',
     aTime: null,
@@ -85,6 +92,8 @@ export function useABLoop({ videoRef, cues }: UseABLoopOptions): UseABLoopReturn
   const osdTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const lastJumpTimeRef = useRef<number>(0);
   const rafIdRef = useRef<number>(0);
+  const onLoopRef = useRef(onLoop);
+  onLoopRef.current = onLoop;
 
   const showOsd = useCallback((message: string) => {
     setOsdMessage(message);
@@ -184,6 +193,9 @@ export function useABLoop({ videoRef, cues }: UseABLoopOptions): UseABLoopReturn
         if (currentTime >= bTime - END_MARGIN) {
           video.currentTime = aTime;
           lastJumpTimeRef.current = now;
+          // One completed repetition (B → A). The cooldown above guarantees
+          // this fires at most once per wrap, deduping StrictMode re-invokes.
+          onLoopRef.current?.();
           return prev;
         }
 
