@@ -1,3 +1,4 @@
+pub mod clip_state;
 pub mod commands;
 pub mod migrations;
 pub mod models;

@@ -16,7 +16,12 @@ always-on-top subtitle overlay).
 
 ## Hard constraints (MVP guardrails)
 
-- Desktop Tauri only — no mobile code.
+- Desktop Tauri is the home of the app. A mobile **Companion** is a deliberate,
+  scoped addition (ADR-0003), not scope creep — but it is **not built yet**. The
+  desktop already carries the sync *engine* (field-level state Merge + the LAN
+  session/transport in `src-tauri/src/{merge,sync,discovery,mirror}.rs`); the
+  phone client, and any new mobile UI, stay out of scope until explicitly taken
+  up. Don't add mobile code casually — check ADR-0003 first.
 - HTML5 `<video>` is the only playback path — no libmpv / FFmpeg.
 - A single Tauri window reshapes between Popover / Mini / Subtitle-bar surfaces
   at runtime — never multiple windows.

@@ -68,9 +68,3 @@ pub struct AbLoop {
     pub label: Option<String>,
     pub created_at: String,
 }
-
-#[derive(Debug, Clone, Serialize, Deserialize)]
-pub struct Setting {
-    pub key: String,
-    pub value: String,
-}

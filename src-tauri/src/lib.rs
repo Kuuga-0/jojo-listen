@@ -1,6 +1,10 @@
 mod db;
+mod discovery;
 mod llm;
+pub mod merge;
+pub mod mirror;
 mod shortcuts;
+pub mod sync;
 mod tray;
 mod window_anchor;
 
@@ -12,6 +16,14 @@ const ONBOARDING_KEY: &str = "onboarding_shown";
 #[tauri::command]
 fn convert_file_src(path: String) -> String {
     format!("asset://localhost/{}", path.trim_start_matches('/'))
+}
+
+/// Read a UTF-8 text file (e.g. a subtitle) from an absolute path and return
+/// its contents. Used instead of `fetch('asset://…')`, which WebKit's Fetch
+/// API rejects as a cross-scheme request from the http dev origin.
+#[tauri::command]
+fn read_text_file(path: String) -> Result<String, String> {
+    std::fs::read_to_string(&path).map_err(|e| e.to_string())
 }
 
 /// Frontend-callable command to toggle popover visibility.
@@ -107,12 +119,24 @@ pub fn run() {
 
             // Covert use: exclude every JoJo surface from screen capture,
             // recording, and screen-share so a passerby's screenshare never
-            // shows the subtitles. Always on (macOS NSWindowSharingNone /
+            // shows the subtitles. On by default (macOS NSWindowSharingNone /
             // Windows SetWindowDisplayAffinity, via Tauri's content-protected).
+            //
+            // Debug escape hatch: set `JOJO_ALLOW_CAPTURE=1` to leave the
+            // window capturable so you can screenshot it (e.g. to report a
+            // bug). Restart without the var to restore protection.
+            let allow_capture = std::env::var("JOJO_ALLOW_CAPTURE")
+                .map(|v| v == "1" || v.eq_ignore_ascii_case("true"))
+                .unwrap_or(false);
             if let Some(window) = app.get_webview_window("main") {
-                if let Err(err) = window.set_content_protected(true) {
-                    log::warn!("failed to enable content protection: {}", err);
+                if let Err(err) = window.set_content_protected(!allow_capture) {
+                    log::warn!("failed to set content protection: {}", err);
                 }
+            }
+            if allow_capture {
+                log::warn!(
+                    "JOJO_ALLOW_CAPTURE set — content protection OFF, window is screenshottable"
+                );
             }
 
             // Register the system tray icon + native context menu before
@@ -120,6 +144,14 @@ pub fn run() {
             // frontend find a live tray to bind against.
             if let Err(err) = tray::build_tray(app.handle()) {
                 log::error!("failed to build tray icon: {}", err);
+            }
+
+            // Start LAN peer sync (ADR-0003): advertise over mDNS and browse for
+            // a Companion on the same WiFi, reconciling Clip state device-to-
+            // device. Non-fatal — JoJo runs fine offline; sync resumes whenever
+            // both devices are awake on the same network.
+            if let Err(err) = discovery::run_sync_service() {
+                log::warn!("sync service not started: {}", err);
             }
 
             // Register global shortcuts if the master switch is enabled
@@ -141,6 +173,14 @@ pub fn run() {
                 let handle = app.handle().clone();
                 window.on_window_event(move |event| {
                     if let WindowEvent::Focused(false) = event {
+                        // Debug builds: keep the popover open when it loses
+                        // focus. Otherwise devtools, native file dialogs, etc.
+                        // steal focus and make the popover (and any sheet
+                        // attached to it) vanish mid-test. Release builds keep
+                        // the menubar-popover auto-dismiss behaviour.
+                        if cfg!(debug_assertions) {
+                            return;
+                        }
                         if let Some(w) = handle.get_webview_window("main") {
                             if w.is_visible().unwrap_or(false) {
                                 if let Err(err) = window_anchor::hide_popover(&w) {
@@ -185,6 +225,7 @@ pub fn run() {
         })
         .invoke_handler(tauri::generate_handler![
             convert_file_src,
+            read_text_file,
             toggle_popover,
             set_main_window_visible,
             is_first_launch,

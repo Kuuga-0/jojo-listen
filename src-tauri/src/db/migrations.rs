@@ -12,6 +12,8 @@ use rusqlite::{Connection, Result};
 const MIGRATIONS: &[(i32, &str)] = &[
     (1, include_str!("../../migrations/001_initial.sql")),
     (2, include_str!("../../migrations/002_100ls_stealth.sql")),
+    (3, include_str!("../../migrations/003_merge_metadata.sql")),
+    (4, include_str!("../../migrations/004_clip_content_hash.sql")),
 ];
 
 /// Run all pending migrations on the database connection, in version order.
@@ -66,7 +68,7 @@ mod tests {
                 r.get(0)
             })
             .unwrap();
-        assert_eq!(max_version, 2);
+        assert_eq!(max_version, 4);
 
         // A table from 001 exists.
         let video_count: i32 = conn
@@ -103,6 +105,53 @@ mod tests {
                 r.get(0)
             })
             .unwrap();
-        assert_eq!(max_version, 2);
+        assert_eq!(max_version, 4);
+    }
+
+    #[test]
+    fn test_migration_003_adds_merge_metadata_tables() {
+        let conn = Connection::open_in_memory().unwrap();
+        run_migrations(&conn).unwrap();
+
+        let max_version: i32 = conn
+            .query_row("SELECT MAX(version) FROM schema_migrations", [], |r| {
+                r.get(0)
+            })
+            .unwrap();
+        assert!(max_version >= 3);
+
+        // The three field-level Merge metadata tables exist and start empty.
+        for table in [
+            "clip_counter_contributions",
+            "clip_register_meta",
+            "clip_set_members",
+        ] {
+            let count: i32 = conn
+                .query_row(&format!("SELECT COUNT(*) FROM {table}"), [], |r| r.get(0))
+                .unwrap();
+            assert_eq!(count, 0, "{table} should exist and be empty");
+        }
+    }
+
+    #[test]
+    fn test_migration_004_adds_content_hash_column() {
+        let conn = Connection::open_in_memory().unwrap();
+        run_migrations(&conn).unwrap();
+
+        let max_version: i32 = conn
+            .query_row("SELECT MAX(version) FROM schema_migrations", [], |r| {
+                r.get(0)
+            })
+            .unwrap();
+        assert_eq!(max_version, 4);
+
+        // The cross-device identity column is queryable and null by default.
+        let id = crate::db::insert_video(&conn, "/c.mp4", "c.mp4").unwrap();
+        let hash: Option<String> = conn
+            .query_row("SELECT content_hash FROM videos WHERE id = ?1", [id], |r| {
+                r.get(0)
+            })
+            .unwrap();
+        assert_eq!(hash, None);
     }
 }

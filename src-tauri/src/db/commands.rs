@@ -17,8 +17,18 @@ pub fn save_progress(
     last_position: i64,
 ) -> Result<(), String> {
     let conn = state.0.lock().map_err(|e| e.to_string())?;
-    db::upsert_watch_progress(&conn, video_id, position_seconds, playback_rate, last_position)
-        .map_err(|e| e.to_string())
+    let device = db::clip_state::this_device(&conn).map_err(|e| e.to_string())?;
+    let stamp = db::clip_state::now_stamp();
+    db::clip_state::apply_save_progress(
+        &conn,
+        video_id,
+        position_seconds,
+        playback_rate,
+        last_position,
+        &device,
+        stamp,
+    )
+    .map_err(|e| e.to_string())
 }
 
 #[tauri::command]
@@ -114,13 +124,17 @@ pub fn list_videos(state: State<'_, DbState>) -> Result<Vec<VideoInfo>, String> 
 #[tauri::command]
 pub fn set_clip_step(state: State<'_, DbState>, video_id: i64, step: i32) -> Result<(), String> {
     let conn = state.0.lock().map_err(|e| e.to_string())?;
-    db::set_clip_step(&conn, video_id, step).map_err(|e| e.to_string())
+    let device = db::clip_state::this_device(&conn).map_err(|e| e.to_string())?;
+    let stamp = db::clip_state::now_stamp();
+    db::clip_state::apply_set_clip_step(&conn, video_id, step, &device, stamp)
+        .map_err(|e| e.to_string())
 }
 
 #[tauri::command]
 pub fn increment_pass(state: State<'_, DbState>, video_id: i64) -> Result<i32, String> {
     let conn = state.0.lock().map_err(|e| e.to_string())?;
-    db::increment_pass(&conn, video_id).map_err(|e| e.to_string())
+    let device = db::clip_state::this_device(&conn).map_err(|e| e.to_string())?;
+    db::clip_state::apply_pass_increment(&conn, video_id, &device).map_err(|e| e.to_string())
 }
 
 #[tauri::command]
@@ -130,7 +144,9 @@ pub fn set_pass_count(
     pass_count: i32,
 ) -> Result<(), String> {
     let conn = state.0.lock().map_err(|e| e.to_string())?;
-    db::set_pass_count(&conn, video_id, pass_count).map_err(|e| e.to_string())
+    let device = db::clip_state::this_device(&conn).map_err(|e| e.to_string())?;
+    db::clip_state::apply_set_pass_count(&conn, video_id, &device, pass_count)
+        .map_err(|e| e.to_string())
 }
 
 #[tauri::command]
@@ -150,7 +166,9 @@ pub fn increment_drill(
     cue_index: i32,
 ) -> Result<i32, String> {
     let conn = state.0.lock().map_err(|e| e.to_string())?;
-    db::increment_drill(&conn, video_id, cue_index).map_err(|e| e.to_string())
+    let device = db::clip_state::this_device(&conn).map_err(|e| e.to_string())?;
+    db::clip_state::apply_increment_drill(&conn, video_id, cue_index, &device)
+        .map_err(|e| e.to_string())
 }
 
 #[tauri::command]
@@ -161,7 +179,9 @@ pub fn set_needs_work(
     needs_work: bool,
 ) -> Result<(), String> {
     let conn = state.0.lock().map_err(|e| e.to_string())?;
-    db::set_needs_work(&conn, video_id, cue_index, needs_work).map_err(|e| e.to_string())
+    let stamp = db::clip_state::now_stamp();
+    db::clip_state::apply_set_needs_work(&conn, video_id, cue_index, needs_work, stamp)
+        .map_err(|e| e.to_string())
 }
 
 #[tauri::command]
@@ -240,14 +260,23 @@ pub fn save_ab_loop(
     label: Option<String>,
 ) -> Result<i64, String> {
     let conn = state.0.lock().map_err(|e| e.to_string())?;
-    db::insert_ab_loop(&conn, video_id, start_time, end_time, label.as_deref())
-        .map_err(|e| e.to_string())
+    let stamp = db::clip_state::now_stamp();
+    db::clip_state::apply_insert_ab_loop(
+        &conn,
+        video_id,
+        start_time,
+        end_time,
+        label.as_deref(),
+        stamp,
+    )
+    .map_err(|e| e.to_string())
 }
 
 #[tauri::command]
 pub fn delete_ab_loop(state: State<'_, DbState>, loop_id: i64) -> Result<(), String> {
     let conn = state.0.lock().map_err(|e| e.to_string())?;
-    db::delete_ab_loop(&conn, loop_id).map_err(|e| e.to_string())
+    let stamp = db::clip_state::now_stamp();
+    db::clip_state::apply_delete_ab_loop(&conn, loop_id, stamp).map_err(|e| e.to_string())
 }
 
 #[tauri::command]
@@ -271,7 +300,20 @@ pub fn insert_video(
     file_name: String,
 ) -> Result<i64, String> {
     let conn = state.0.lock().map_err(|e| e.to_string())?;
-    db::insert_video(&conn, &file_path, &file_name).map_err(|e| e.to_string())
+    let video_id = db::insert_video(&conn, &file_path, &file_name).map_err(|e| e.to_string())?;
+
+    // Stamp the Clip's cross-device identity (ADR-0003) so it can sync. Best
+    // effort: a hash failure (e.g. an unreadable path) must not block the
+    // import — the Clip simply stays out of sync until it's hashed.
+    match crate::mirror::content_hash(std::path::Path::new(&file_path)) {
+        Ok(hash) => {
+            if let Err(err) = db::clip_state::set_content_hash(&conn, video_id, &hash) {
+                log::warn!("could not store content hash for {file_path}: {err}");
+            }
+        }
+        Err(err) => log::warn!("could not hash {file_path} for sync: {err}"),
+    }
+    Ok(video_id)
 }
 
 #[tauri::command]
