@@ -23,8 +23,9 @@ import { useSubtitleAnalysis } from './hooks/useSubtitleAnalysis';
 import { useProgress, type VideoInfo } from './hooks/useProgress';
 import { useLearningState } from './hooks/useLearningState';
 import { useNativeTranslation } from './hooks/useNativeTranslation';
+import { usePassTracking } from './hooks/usePassTracking';
 import { useVideoSync } from './hooks/useVideoSync';
-import { convertFileSrc } from './lib/player/video';
+import { convertFileSrc, readTextFile } from './lib/player/video';
 import { setMainWindowVisible } from './lib/stealth';
 import { detectSubtitleFormat, parseSubtitle } from './lib/subtitle';
 import type { SubtitleCue } from './lib/subtitle/types';
@@ -136,10 +137,8 @@ function AppContent() {
   const progress = useProgress();
   const learning = useLearningState();
 
-  // Latest Step / Clip id for listeners bound to the raw <video> element, so
-  // the 'ended' handler can count a Pass without re-binding on every change.
-  const stepRef = useRef(learning.step);
-  stepRef.current = learning.step;
+  // Latest Clip id for listeners bound to the raw <video> element, so they can
+  // act on the current Clip without re-binding on every change.
   const currentVideoIdRef = useRef<number | null>(currentVideo?.id ?? null);
   currentVideoIdRef.current = currentVideo?.id ?? null;
   // A cue start-time waiting to be applied once a player surface mounts (used by
@@ -240,9 +239,7 @@ function AppContent() {
     async (
       path: string,
     ): Promise<{ cues: SubtitleCue[]; content: string; format: string } | null> => {
-      const src = await convertFileSrc(path);
-      const response = await fetch(src);
-      const content = await response.text();
+      const content = await readTextFile(path);
       const format = detectSubtitleFormat(content);
       if (!format) return null;
       return { cues: parseSubtitle(content, format), content, format };
@@ -298,9 +295,11 @@ function AppContent() {
       setSubtitleCues([]);
       setNativeCues([]);
 
-      // Offer to attach a Target-language subtitle for this Clip.
+      // Offer to attach a Target-language (the language being learned) subtitle
+      // for this Clip — the clickable, lookup-able line.
       const selectedSub = await open({
         multiple: false,
+        title: 'Optional: attach a target-language subtitle (the one you are learning)',
         filters: [{ name: 'Subtitle Files', extensions: ['srt', 'ass'] }],
       });
       if (selectedSub && typeof selectedSub === 'string') {
@@ -313,6 +312,29 @@ function AppContent() {
             language: null,
             contentRaw: parsed.content,
             role: 'target',
+            isGenerated: false,
+          });
+        }
+      }
+
+      // Optionally attach a real Native-language subtitle too (ADR-0002). Most
+      // clips ship only a Target track, so this is a second, optional pick; when
+      // it is skipped the Native view falls back to per-line LLM translation.
+      const selectedNativeSub = await open({
+        multiple: false,
+        title: 'Optional: attach a native-language subtitle (skip to auto-translate)',
+        filters: [{ name: 'Subtitle Files', extensions: ['srt', 'ass'] }],
+      });
+      if (selectedNativeSub && typeof selectedNativeSub === 'string') {
+        const parsedNative = await readSubtitleFile(selectedNativeSub);
+        if (parsedNative) {
+          setNativeCues(parsedNative.cues);
+          await invoke('insert_subtitle', {
+            videoId,
+            format: parsedNative.format,
+            language: null,
+            contentRaw: parsedNative.content,
+            role: 'native',
             isGenerated: false,
           });
         }
@@ -655,8 +677,14 @@ function AppContent() {
     const unlisteners: UnlistenFn[] = [];
     let cancelled = false;
     const subscribe = async () => {
+      // NB: `tray://toggle-popover` (emitted on left-click) is intentionally
+      // NOT handled here. Rust's tray-click handler already calls
+      // `tray::toggle_popover`, which shows/hides the OS window and emits
+      // `popover://visibility-changed` — the single source of truth for
+      // `popoverVisible` (see the listener below). Flipping popoverVisible here
+      // too toggled it a second time per click, landing on `false` while the
+      // window stayed visible → a blank white popover.
       const pairs: Array<[string, () => void]> = [
-        ['tray://toggle-popover', () => setPopoverVisible((v) => !v)],
         ['tray://show-popover', () => setPopoverVisible(true)],
         ['tray://surface-mini', () => launchSurface('mini')],
         ['tray://surface-subtitle-bar', () => launchSurface('subtitle-bar')],
@@ -944,23 +972,21 @@ function AppContent() {
     }
   }, [surface, videoSrc]);
 
-  // Step-5 Pass auto-increment (ADR-0001): reaching the clip end while the Clip
-  // is on Step 5 counts one whole-clip shadowing Pass. The 'ended' event only
-  // fires at a natural end-of-clip, so it is a faithful "played to the end"
-  // signal; manual +/- correction lives in the 100LS controls.
-  useEffect(() => {
-    if (surface === 'popover') return;
-    const video = videoElementRef.current;
-    if (!video) return;
-    const handleEnded = () => {
+  // Step-5 Pass auto-increment (ADR-0001): a whole-clip Pass counts only when
+  // the playhead reaches the clip end after a *substantially continuous* Step-5
+  // play-through (≥90% of cues elapsed, no large forward seek) — never on a bare
+  // skip-to-the-end. Declared here, after the element-binding effect above, so
+  // it subscribes to the freshly-bound <video> on the same commit. Manual +/-
+  // correction lives in the 100LS controls.
+  usePassTracking({
+    videoRef: videoElementRef,
+    cues: subtitleCues,
+    enabled: surface !== 'popover' && learning.step === 5,
+    onPass: () => {
       const id = currentVideoIdRef.current;
-      if (id != null && stepRef.current === 5) {
-        learning.incrementPass(id);
-      }
-    };
-    video.addEventListener('ended', handleEnded);
-    return () => video.removeEventListener('ended', handleEnded);
-  }, [surface, videoSrc, learning.incrementPass]);
+      if (id != null) learning.incrementPass(id);
+    },
+  });
 
   return (
     <div style={styles.appRoot} data-testid="app-root">

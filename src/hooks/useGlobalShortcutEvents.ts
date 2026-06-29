@@ -25,7 +25,12 @@ const ACTION_TO_CALLBACK: Record<string, keyof ShortcutCallbacks | 'togglePopove
   toggle_audio_only: 'onToggleAudioOnly',
   open_settings: 'onOpenSettings',
   escape: 'onEscape',
-  toggle_popover: 'togglePopover',
+  // NB: `toggle_popover` is intentionally NOT mapped here. The Rust side owns
+  // the OS-window toggle (lib.rs `app.listen("shortcut://toggle_popover")` →
+  // `tray::toggle_popover`) so ⌃⌘J works even before the renderer subscribes.
+  // The frontend only *reflects* the resulting `popover://visibility-changed`
+  // event into React state (see App.tsx). Mapping it here too made one ⌃⌘J
+  // press toggle the window twice, leaving it stuck hidden.
 };
 
 export interface UseGlobalShortcutEventsOptions {

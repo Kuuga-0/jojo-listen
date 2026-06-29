@@ -7,7 +7,7 @@ import {
 } from 'react';
 import { open } from '@tauri-apps/plugin-dialog';
 import { Play, Pause, FolderOpen, FileText } from '@phosphor-icons/react';
-import { convertFileSrc, PLAYBACK_RATES, type PlaybackRate } from '../lib/player/video';
+import { convertFileSrc, readTextFile, PLAYBACK_RATES, type PlaybackRate } from '../lib/player/video';
 import { detectSubtitleFormat, parseSubtitle } from '../lib/subtitle';
 import type { SubtitleCue } from '../lib/subtitle/types';
 import { useVideoSync } from '../hooks/useVideoSync';
@@ -136,9 +136,7 @@ export const VideoPlayer = forwardRef<VideoPlayerHandle, VideoPlayerProps>(
 
         if (selected) {
           setError(null);
-          const src = await convertFileSrc(selected);
-          const response = await fetch(src);
-          const content = await response.text();
+          const content = await readTextFile(selected);
           const format = detectSubtitleFormat(content);
 
           if (format) {
@@ -214,6 +212,16 @@ export const VideoPlayer = forwardRef<VideoPlayerHandle, VideoPlayerProps>(
       const video = videoRef.current;
       if (!video) return;
       const mediaError = video.error;
+      // Controlled mode hides the `error` state, so log the concrete cause to
+      // distinguish an asset-load failure (networkState 3 / src wrong) from an
+      // unsupported codec (error.code 4 with a decoder message).
+      console.error('[VideoPlayer] media error', {
+        code: mediaError?.code,
+        message: mediaError?.message,
+        networkState: video.networkState,
+        readyState: video.readyState,
+        currentSrc: video.currentSrc,
+      });
       let message = 'Video file not found or cannot be played';
       if (mediaError) {
         switch (mediaError.code) {

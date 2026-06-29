@@ -14,6 +14,7 @@ vi.mock('@tauri-apps/api/core', () => ({
 
 vi.mock('../../lib/player/video', () => ({
   convertFileSrc: vi.fn(),
+  readTextFile: vi.fn(),
   PLAYBACK_RATES: [0.5, 0.75, 1.0, 1.25, 1.5] as const,
 }));
 
@@ -23,11 +24,12 @@ vi.mock('../../lib/subtitle', () => ({
 }));
 
 import { open } from '@tauri-apps/plugin-dialog';
-import { convertFileSrc } from '../../lib/player/video';
+import { convertFileSrc, readTextFile } from '../../lib/player/video';
 import { detectSubtitleFormat, parseSubtitle } from '../../lib/subtitle';
 
 const mockOpen = open as ReturnType<typeof vi.fn>;
 const mockConvertFileSrc = convertFileSrc as ReturnType<typeof vi.fn>;
+const mockReadTextFile = readTextFile as ReturnType<typeof vi.fn>;
 const mockDetectSubtitleFormat = detectSubtitleFormat as ReturnType<typeof vi.fn>;
 const mockParseSubtitle = parseSubtitle as ReturnType<typeof vi.fn>;
 
@@ -125,9 +127,7 @@ describe('VideoPlayer', () => {
       },
     ]);
 
-    vi.stubGlobal('fetch', vi.fn().mockResolvedValue({
-      text: () => Promise.resolve('1\n00:00:00,000 --> 00:00:05,000\nHello'),
-    }));
+    mockReadTextFile.mockResolvedValue('1\n00:00:00,000 --> 00:00:05,000\nHello');
 
     const onCuesLoaded = vi.fn();
     render(<VideoPlayer onSubtitleCuesLoaded={onCuesLoaded} />);
@@ -162,9 +162,7 @@ describe('VideoPlayer', () => {
 
     mockDetectSubtitleFormat.mockReturnValue(null);
 
-    vi.stubGlobal('fetch', vi.fn().mockResolvedValue({
-      text: () => Promise.resolve('random text'),
-    }));
+    mockReadTextFile.mockResolvedValue('random text');
 
     render(<VideoPlayer />);
 
@@ -250,9 +248,7 @@ describe('VideoPlayer', () => {
       { id: '1', startTime: 0, endTime: 5, text: 'Test', originalText: 'Test' },
     ]);
 
-    vi.stubGlobal('fetch', vi.fn().mockResolvedValue({
-      text: () => Promise.resolve('subtitle content'),
-    }));
+    mockReadTextFile.mockResolvedValue('subtitle content');
 
     render(<VideoPlayer onSubtitleCuesLoaded={onCuesLoaded} />);
 
