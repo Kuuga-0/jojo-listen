@@ -97,3 +97,39 @@ The always-on, all-Surface flag that excludes JoJo windows from every screen
 capture, recording, and screen-share (macOS `NSWindowSharingNone` / Windows
 `SetWindowDisplayAffinity`). A passerby's screenshare never shows the subtitles.
 _Avoid_: privacy mode, blur.
+
+### Companion & sync (the mobile counterpart)
+
+**Companion** (伴侣端):
+The mobile build of JoJo, used on the go — primarily commuting. Not a separate
+product and not a standalone app: the *same* study (same Clips, same 100LS state)
+running on a phone, kept in step with the desktop by local sync. Local-first —
+no server, no account, no cloud. The desktop remains where Clips are imported and
+set up; the Companion is where they are practised away from the desk.
+_Avoid_: mobile app, client, "the iOS/Android version" (as if separate).
+
+**Mirror**:
+The content side of sync: the desktop's (deliberately small) library of original
+Clip files is copied wholesale onto the Companion, so every Clip is fully usable
+offline — including switching from audio to video when a line is hard to catch on
+a no-signal commute. Viable precisely because 100LS keeps libraries small.
+_Avoid_: download, cache, stream, curated/commute set.
+
+**Merge** (field-level):
+The state side of sync: how one Clip's state reconciles when *both* devices changed
+it, with per-field rules rather than whole-record last-write-wins — counting fields
+(Pass, Drill count) add their increments, single-value fields (current Step,
+playback position) take the later write, and set fields (Needs-work, A–B loops)
+take the union. Because of this, the state store is never synced as an opaque file;
+it travels through an app-level channel that understands the fields.
+_Avoid_: conflict resolution, CRDT (it is not a general CRDT), overwrite.
+
+**Remote**:
+A custom Bluetooth hardware controller — *not yet built, only reserved for* — that
+drives the Companion hands- and eyes-free on the commute, the way global shortcuts
+and the tray drive the desktop. Bidirectional by intent: it both sends commands and
+receives lightweight feedback (e.g. a buzz when the line changes, or when a
+Needs-work line comes up), so the learner can operate it from a pocket without
+looking. Until it exists, the same control role is filled by touch and by the OS
+lock-screen / headset media controls.
+_Avoid_: controller, gamepad, accessory.
