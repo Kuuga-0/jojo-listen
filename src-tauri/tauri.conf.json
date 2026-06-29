@@ -25,7 +25,18 @@
       }
     ],
     "security": {
-      "csp": "connect-src http: https:; script-src 'self'; style-src 'self' 'unsafe-inline'"
+      "assetProtocol": {
+        "enable": true,
+        "scope": [
+          "$HOME/**",
+          "$HOME/**/*",
+          "$APPDATA/**",
+          "$APPDATA/**/*",
+          "/Volumes/**",
+          "/Volumes/**/*"
+        ]
+      },
+      "csp": "connect-src http: https:; media-src 'self' asset: http://asset.localhost blob:; script-src 'self'; style-src 'self' 'unsafe-inline'"
     },
     "macOSPrivateApi": false
   },
