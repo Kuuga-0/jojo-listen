@@ -126,11 +126,15 @@ it travels through an app-level channel that understands the fields.
 _Avoid_: conflict resolution, CRDT (it is not a general CRDT), overwrite.
 
 **Remote**:
-A custom Bluetooth hardware controller — *not yet built, only reserved for* — that
-drives the Companion hands- and eyes-free on the commute, the way global shortcuts
-and the tray drive the desktop. Bidirectional by intent: it both sends commands and
-receives lightweight feedback (e.g. a buzz when the line changes, or when a
-Needs-work line comes up), so the learner can operate it from a pocket without
-looking. Until it exists, the same control role is filled by touch and by the OS
-lock-screen / headset media controls.
+A custom Bluetooth LE hardware controller — built on the **M5Stack DinMeter**
+(`firmware/m5dinmeter/`, ADR-0005) — that drives the Companion hands- and
+eyes-free on the commute, the way global shortcuts and the tray drive the
+desktop. Bidirectional over a custom BLE GATT v1 service: rotary/button
+gestures send study commands (`TogglePlayPause`, `NextCue`/`PrevCue`,
+`ToggleDrill`, `ToggleNeedsWork`, `CycleSpeed`, `CycleSubtitleMode`,
+`AdvanceAbLoop`) and the phone pushes live 100LS state plus lightweight
+feedback (a tick on line change, a distinct double-chirp and screen pulse when
+a Needs-work line comes up), so the learner can operate it from a pocket
+without looking. Without a Remote connected, the same control role is filled by
+touch and by the OS lock-screen / headset media controls.
 _Avoid_: controller, gamepad, accessory.

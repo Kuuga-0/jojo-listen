@@ -16,6 +16,7 @@ Tauri/React app has been removed (T5).
 - `CONTEXT.md` — domain glossary (Clip, Pass, Surface, Panic, Audio-only, …)
 - `DESIGN.md` — night-glass design system
 - `docs/adr/` — architecture decisions; read `0004` before native-shell work
+  and `0005` before BLE Remote / M5Stack DinMeter work
 - `README.md` — architecture overview + exact build & test commands per
   platform
 
@@ -47,5 +48,12 @@ Tauri/React app has been removed (T5).
   Info.plists are generated from the spec — never hand-edit
   `apple/JoJo.xcodeproj` (gitignored) or the plists.
 
-See `docs/adr/0004-full-stack-native-shells-over-rust-core.md` for the full
-architecture, the UniFFI API contract, and the build scripts.
+- The **M5Stack DinMeter Remote** (`firmware/m5dinmeter/`, PlatformIO ESP32-S3)
+  speaks the frozen bidirectional BLE GATT v1 protocol defined in ADR-0005 and
+  `core/jojo-core/src/remote/`; iOS (`apple/JoJoIOS`) and Android (`android/`)
+  both connect as BLE Centrals. Any protocol change must update Rust, C++,
+  Swift, and Kotlin codecs together.
+
+See `docs/adr/0004-full-stack-native-shells-over-rust-core.md` and
+`docs/adr/0005-ble-remote-m5stack-dinmeter.md` for the full architecture, the
+UniFFI API contract, the BLE GATT v1 protocol, and the build scripts.

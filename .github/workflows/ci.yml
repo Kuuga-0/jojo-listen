@@ -2,7 +2,7 @@ name: CI
 
 on:
   push:
-    branches: [main]
+    branches: [master, main]
   pull_request:
 
 jobs:
@@ -107,3 +107,25 @@ jobs:
       - name: Verify the Rust core is inside the APK
         run: |
           unzip -l android/app/build/outputs/apk/debug/app-debug.apk | grep "libjojo_uniffi.so"
+
+  # The M5Stack DinMeter BLE Remote firmware: host C++ unit tests + ESP32-S3 build.
+  dinmeter-firmware:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+
+      - name: Install PlatformIO
+        run: pip install platformio
+
+      - name: Run native C++ unit tests
+        run: pio test -e native
+        working-directory: firmware/m5dinmeter
+
+      - name: Build ESP32-S3 firmware (M5DinMeter)
+        run: pio run -e m5dinmeter
+        working-directory: firmware/m5dinmeter

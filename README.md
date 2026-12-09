@@ -29,9 +29,11 @@ apple/               JoJoKit — the shared Swift package (domain seam,
                        Playing, background audio, haptics)
                        project.yml — the XcodeGen spec for both apps
 android/             the Android Companion (Jetpack Compose + Media3
-                     ExoPlayer, Keystore, VibrationEffect haptics)
+                     ExoPlayer, Keystore, VibrationEffect haptics, BLE Remote)
+firmware/m5dinmeter/ M5Stack DinMeter (ESP32-S3) bidirectional BLE GATT v1
+                     Remote firmware (PlatformIO + NimBLE + Night-Glass TFT)
 scripts/             cross-compile + packaging for both FFI targets
-.github/workflows/   CI: rust-core, apple-shells, android-shell
+.github/workflows/   CI: rust-core, apple-shells, android-shell, dinmeter-firmware
 ```
 
 **Ownership boundary:** the Rust core owns all non-UI logic; the shells
@@ -107,6 +109,19 @@ JAVA_HOME=/opt/homebrew/opt/openjdk@17 ./gradlew :app:testDebugUnitTest :app:com
 
 # the real Rust core is inside the APK:
 unzip -l app/build/outputs/apk/debug/app-debug.apk | grep libjojo_uniffi.so
+```
+
+### 4. The M5Stack DinMeter Remote firmware
+
+The pocket/desk BLE Remote (`firmware/m5dinmeter/`, ADR-0005) runs on ESP32-S3
+(`M5DinMeter`) via PlatformIO and speaks the frozen bidirectional BLE GATT v1
+protocol with both the iOS and Android Companions:
+
+```sh
+cd firmware/m5dinmeter
+pio test -e native        # pure C++17 host unit tests (protocol, gestures, display, feedback)
+pio run -e m5dinmeter     # compile ESP32-S3 firmware
+pio run -e m5dinmeter -t upload
 ```
 
 ## Regenerated, never committed
