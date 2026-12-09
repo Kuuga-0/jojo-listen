@@ -1,0 +1,9 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- The solid tone behind every translucent Night-Glass surface: the
+         frosted panels composite over this, so the window reads as layered
+         night glass even before a video is behind them. -->
+    <color name="night_base_solid">#14141E</color>
+    <color name="night_raised_solid">#1E1E2D</color>
+    <color name="iris">#6C63FF</color>
+</resources>
