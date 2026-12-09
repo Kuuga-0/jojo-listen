@@ -11,6 +11,29 @@
     <!-- Haptic feedback (VibrationEffect) on line change / Needs-work lines. -->
     <uses-permission android:name="android.permission.VIBRATE" />
 
+    <!-- BLE Remote (the M5Stack DinMeter "JoJo Remote"): the Companion is
+         the GATT Central. API 31+ needs SCAN + CONNECT (SCAN declared
+         neverForLocation, so no location permission on modern Android);
+         API 26–30 still derive scan identity from fine location. -->
+    <uses-permission
+        android:name="android.permission.BLUETOOTH_SCAN"
+        android:usesPermissionFlags="neverForLocation" />
+    <uses-permission android:name="android.permission.BLUETOOTH_CONNECT" />
+    <uses-permission
+        android:name="android.permission.BLUETOOTH"
+        android:maxSdkVersion="30" />
+    <uses-permission
+        android:name="android.permission.BLUETOOTH_ADMIN"
+        android:maxSdkVersion="30" />
+    <uses-permission
+        android:name="android.permission.ACCESS_FINE_LOCATION"
+        android:maxSdkVersion="30" />
+
+    <!-- The Remote is a pocket accessory, not a requirement. -->
+    <uses-feature
+        android:name="android.hardware.bluetooth_le"
+        android:required="false" />
+
     <!-- Media3 MediaSessionService: playback keeps running from the
          notification/lock screen while the activity is gone. -->
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />

@@ -13,6 +13,8 @@ import com.jojo.listen.core.JoJoCoreClient
 import com.jojo.listen.core.RealUniffiBridge
 import com.jojo.listen.core.UniFfiJoJoCoreClient
 import com.jojo.listen.platform.HapticFeedbackController
+import com.jojo.listen.remote.AndroidBleRemoteTransport
+import com.jojo.listen.remote.PermissionRequester
 import com.jojo.listen.security.KeystoreSecretStore
 import com.jojo.listen.ui.JoJoApp
 import com.jojo.listen.ui.theme.JoJoTheme
@@ -43,6 +45,9 @@ class MainActivity : ComponentActivity() {
     private lateinit var bridge: RealUniffiBridge
     private lateinit var client: JoJoCoreClient
 
+    /** The BLE Central for the M5Stack DinMeter Remote — process-lifetime. */
+    private lateinit var remoteTransport: AndroidBleRemoteTransport
+
     /**
      * IO scope for the LAN-sync listener lifecycle: the calls block (they
      * join listener threads), and a stop started in [onStop] must be allowed
@@ -52,6 +57,45 @@ class MainActivity : ComponentActivity() {
 
     private val notificationPermissionLauncher =
         registerForActivityResult(ActivityResultContracts.RequestPermission()) { }
+
+    /** The answer to an in-flight "Connect Remote" permission ask. */
+    private var pendingBlePermissionResult: ((Boolean) -> Unit)? = null
+
+    private val blePermissionLauncher =
+        registerForActivityResult(ActivityResultContracts.RequestMultiplePermissions()) { grants ->
+            val allGranted = grants.isNotEmpty() && grants.values.all { it }
+            pendingBlePermissionResult?.invoke(allGranted)
+            pendingBlePermissionResult = null
+        }
+
+    /**
+     * The BLE runtime-permission ask behind the Settings "Connect Remote"
+     * tap — and only that tap (never on launch). Already-granted answers
+     * immediately without showing anything.
+     */
+    private val remotePermissionRequester = PermissionRequester { onResult ->
+        val needed = buildList {
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+                if (!granted(Manifest.permission.BLUETOOTH_SCAN)) add(Manifest.permission.BLUETOOTH_SCAN)
+                if (!granted(Manifest.permission.BLUETOOTH_CONNECT)) {
+                    add(Manifest.permission.BLUETOOTH_CONNECT)
+                }
+            } else if (!granted(Manifest.permission.ACCESS_FINE_LOCATION)) {
+                add(Manifest.permission.ACCESS_FINE_LOCATION)
+            }
+        }
+        if (needed.isEmpty()) {
+            onResult(true)
+        } else {
+            runOnUiThread {
+                pendingBlePermissionResult = onResult
+                blePermissionLauncher.launch(needed.toTypedArray())
+            }
+        }
+    }
+
+    private fun granted(permission: String): Boolean =
+        ContextCompat.checkSelfPermission(this, permission) == PackageManager.PERMISSION_GRANTED
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -63,6 +107,7 @@ class MainActivity : ComponentActivity() {
         // against this app's private storage (SQLite + media Mirror root).
         bridge = RealUniffiBridge.open(this)
         client = UniFfiJoJoCoreClient(bridge)
+        remoteTransport = AndroidBleRemoteTransport(this)
 
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU &&
             ContextCompat.checkSelfPermission(this, Manifest.permission.POST_NOTIFICATIONS) !=
@@ -77,6 +122,8 @@ class MainActivity : ComponentActivity() {
                     client = client,
                     haptics = haptics,
                     secrets = secrets,
+                    remoteTransport = remoteTransport,
+                    requestRemotePermissions = remotePermissionRequester,
                 )
             }
         }
@@ -101,8 +148,9 @@ class MainActivity : ComponentActivity() {
     override fun onDestroy() {
         if (isFinishing) {
             // The session truly ends: stop the listener, release the
-            // multicast lock, and free the native engine handle. (UniFFI's
-            // cleaner is the backstop, never the plan.)
+            // multicast lock, drop the BLE Remote link, and free the native
+            // engine handle. (UniFFI's cleaner is the backstop, never the plan.)
+            remoteTransport.close()
             syncScope.launch { runCatching { bridge.close() } }
         }
         super.onDestroy()
