@@ -10,8 +10,9 @@ package com.jojo.listen.core
  *
  *  - [InMemoryJoJoCoreClient] — a complete working fake for unit tests and
  *    Compose previews;
- *  - [UniFfiJoJoCoreClient] — the real adapter, a pure mapping shell whose
- *    bridge seam is ready to hand to `uniffi.jojo_uniffi.JoJoCore`.
+ *  - [UniFfiJoJoCoreClient] — the real adapter over [UniffiBridge], whose
+ *    production implementation is [RealUniffiBridge] delegating to the
+ *    generated `dev.jojo.listen.core.JoJoCore`.
  *
  * Every method is a suspend function: the real core crosses an FFI/IO seam.
  */
@@ -61,6 +62,9 @@ interface JoJoCoreClient {
     /** Analyze one clicked Target cue (translation, usage, grammar, vocab). */
     suspend fun analyzeSentence(sentence: String, context: List<String>, config: LlmConfig): LlmResponse
 
+    /** Analyze one clicked word in its cue context (cache-first). */
+    suspend fun analyzeWord(word: String, context: List<String>, config: LlmConfig): LlmResponse
+
     /** LLM-generated Native line (ADR-0002) for a Target-only Clip. */
     suspend fun translateCueToNative(cueText: String, context: List<String>, config: LlmConfig): String
 
@@ -74,4 +78,15 @@ interface JoJoCoreClient {
      * peer lacks. Quiet summary in [SyncRoundOutcome].
      */
     suspend fun syncNow(): SyncRoundOutcome
+
+    /**
+     * Advertise + accept LAN sync in the background (ADR-0003) so the
+     * desktop can Merge/Mirror with this device while the app is around.
+     * The shell owns the session's lifecycle (e.g. Activity start/stop);
+     * the Android side holds the Wi-Fi multicast lock for the session.
+     */
+    suspend fun startSyncListener()
+
+    /** End the background listener session (quiet; safe if none is running). */
+    suspend fun stopSyncListener()
 }

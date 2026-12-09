@@ -247,6 +247,30 @@ class InMemoryJoJoCoreClient(seedDemoData: Boolean = true) : JoJoCoreClient {
         )
     }
 
+    override suspend fun analyzeWord(word: String, context: List<String>, config: LlmConfig): LlmResponse {
+        if (config.apiKey.isNullOrBlank()) {
+            throw JoJoCoreException("API key is not set — add it in Settings.")
+        }
+        return LlmResponse(
+            translation = "(demo) $word — 释义示例。",
+            usageContext = listOf(
+                LlmUsageContext(
+                    example = "(demo) $word, as heard in the clip.",
+                    explanation = "(demo) how \"$word\" sounds in daily use.",
+                ),
+            ),
+            grammarNotes = listOf(
+                LlmGrammarNote(
+                    point = "(demo) word usage",
+                    explanation = "(demo) \"$word\" fits the line's grammar.",
+                ),
+            ),
+            vocabulary = listOf(
+                LlmVocabularyItem(word, "(demo) the clicked word", "/$word/"),
+            ),
+        )
+    }
+
     override suspend fun translateCueToNative(
         cueText: String,
         context: List<String>,
@@ -268,6 +292,11 @@ class InMemoryJoJoCoreClient(seedDemoData: Boolean = true) : JoJoCoreClient {
         if (syncDelayMs > 0) kotlinx.coroutines.delay(syncDelayMs)
         return syncOutcome()
     }
+
+    // The demo fake has no LAN — the listener lifecycle is a quiet no-op.
+    override suspend fun startSyncListener() = Unit
+
+    override suspend fun stopSyncListener() = Unit
 
     private inline fun mutate(clipId: Long, block: (ClipSummary) -> ClipSummary) {
         clips[clipId]?.let { clips[clipId] = block(it) }

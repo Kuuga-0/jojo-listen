@@ -48,6 +48,46 @@ kotlin {
     }
 }
 
+// --- UniFFI artifacts (ADR-0004) -------------------------------------------
+// The generated Kotlin bindings (src/main/java/dev/jojo/listen/core/jojo_uniffi.kt)
+// and the native libs (src/main/jniLibs/{arm64-v8a,x86_64}/libjojo_uniffi.so) are
+// build artifacts of the Rust core, produced by scripts/build-android-libs.sh and
+// deliberately git-ignored (see android/README.md). This task regenerates them
+// automatically whenever they are missing, so a clean clone builds with plain
+// `./gradlew :app:assembleDebug` — it needs the Android NDK + Rust toolchains and
+// honors -PjojoProfile=debug|release (default debug).
+
+val uniffiBindingsFile = file("src/main/java/dev/jojo/listen/core/jojo_uniffi.kt")
+val uniffiNativeLibs = listOf(
+    "src/main/jniLibs/arm64-v8a/libjojo_uniffi.so",
+    "src/main/jniLibs/x86_64/libjojo_uniffi.so",
+)
+
+/** Runs scripts/build-android-libs.sh to (re)generate the UniFFI artifacts. */
+tasks.register("generateUniffiArtifacts") {
+    group = "build"
+    description =
+        "Regenerates the UniFFI Kotlin bindings + native .so libs from the Rust core " +
+            "(scripts/build-android-libs.sh) when they are missing."
+    val profile = providers.gradleProperty("jojoProfile").orElse("debug")
+    onlyIf { uniffiNativeLibs.any { !file(it).exists() } || !uniffiBindingsFile.exists() }
+    doLast {
+        val process = ProcessBuilder("bash", "scripts/build-android-libs.sh")
+            .directory(rootDir.parentFile) // android/ is the Gradle root; the repo root is above
+            .apply { environment()["JOJO_PROFILE"] = profile.get() }
+            .inheritIO() // stream cargo/build output live
+            .start()
+        if (process.waitFor() != 0) {
+            throw GradleException(
+                "scripts/build-android-libs.sh failed — see output above " +
+                    "(NDK + Rust toolchains required; see android/README.md)",
+            )
+        }
+    }
+}
+
+tasks.named("preBuild") { dependsOn("generateUniffiArtifacts") }
+
 dependencies {
     val composeBom = platform("androidx.compose:compose-bom:2024.12.01")
     implementation(composeBom)

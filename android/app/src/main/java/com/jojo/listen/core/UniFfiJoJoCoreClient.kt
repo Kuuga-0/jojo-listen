@@ -1,274 +1,287 @@
+@file:Suppress("ktlint:standard:filename") // typealiases + adapter in one file on purpose
+
 package com.jojo.listen.core
+
+import kotlin.math.roundToLong
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
+
+// The UniFFI wire types: the real records the bindgen emits into
+// dev.jojo.listen.core, aliased so the seam reads clearly against the
+// domain types in this package (both are named ClipSummary, LineProgress, …).
+typealias UniffiClipSummary = dev.jojo.listen.core.ClipSummary
+typealias UniffiSubtitleCue = dev.jojo.listen.core.SubtitleCue
+typealias UniffiSubtitleTrack = dev.jojo.listen.core.SubtitleTrack
+typealias UniffiSubtitleRole = dev.jojo.listen.core.SubtitleRole
+typealias UniffiWordToken = dev.jojo.listen.core.WordToken
+typealias UniffiLineProgress = dev.jojo.listen.core.LineProgress
+typealias UniffiAbLoop = dev.jojo.listen.core.AbLoop
+typealias UniffiWatchProgress = dev.jojo.listen.core.WatchProgress
+typealias UniffiLlmResponse = dev.jojo.listen.core.LlmResponse
+typealias UniffiSyncRoundOutcome = dev.jojo.listen.core.SyncRoundOutcome
+typealias UniffiCoreException = dev.jojo.listen.core.CoreException
 
 /**
  * The real [JoJoCoreClient] for the Companion: an adapter over the Rust core
- * exposed through UniFFI (T1 builds the core + `jojo_uniffi` bindings; T5
- * copies the generated Kotlin + `.so` libs in).
+ * (`jojo-uniffi`), whose Kotlin bindings `scripts/build-android-libs.sh`
+ * generates into `dev/jojo.listen.core` (package `dev.jojo.listen.core`).
  *
- * ## Why a bridge seam
+ * The seam is [UniffiBridge] — a narrow interface whose method shapes mirror
+ * the generated UniFFI API exactly (camelCase methods, generated record
+ * types via the `Uniffi*` typealiases, seconds as `Double`, `i64` as `Long`,
+ * `u64` timeouts as `ULong`). [RealUniffiBridge] is therefore a dumb,
+ * per-method delegation to `dev.jojo.listen.core.JoJoCore`, while ALL
+ * mapping — wire records ⇄ domain classes, seconds ⇄ milliseconds, clamps,
+ * API-key-per-call, and error translation — lives here, in pure Kotlin, so
+ * it is fully unit-tested (see `UniFfiJoJoCoreClientTest`) against the real
+ * generated record shapes.
  *
- * The generated bindings (`uniffi.jojo_uniffi.JoJoCore`) do not exist yet, so
- * this file compiles against [UniffiBridge] — a narrow interface whose method
- * shapes deliberately mirror what UniFFI generates for the Rust core's
- * command surface (camelCase methods, snake_case record fields, nullable
- * records as nullable Kotlin types, `Long` for `i64`). All **mapping** —
- * bridge records ⇄ domain classes, clamps, error wrapping — lives here, in
- * pure Kotlin, so it is fully unit-tested today (see
- * `UniFfiJoJoCoreClientTest`) and T5 only has to drop in one class:
- *
- * ```kotlin
- * class UniffiBridgeImpl(private val core: uniffi.jojo_uniffi.JoJoCore) : UniffiBridge {
- *     override fun listClips() = core.listClips().map { it.toDomain() } // ... etc.
- * }
- * ```
- *
- * Until then [UniffiBridgeNotWired] is the placeholder bridge: it compiles,
- * it is instantiable, and it fails loudly with a clear message if the UI is
- * ever wired to it before T5. The app therefore ships with
- * [InMemoryJoJoCoreClient] in previews/tests and switches by construction:
- *
- * ```kotlin
- * val client: JoJoCoreClient = when (BuildConfig.UNIFFI_READY) { ... }
- * ```
+ * Every method hops to [Dispatchers.IO]: the bridge crosses an FFI/SQLite/
+ * network seam, and the main thread must never block. The API key for LLM
+ * calls travels per request (from [com.jojo.listen.security.SecretStore] /
+ * the Android Keystore) and is never stored in the core or SQLite.
  */
 class UniFfiJoJoCoreClient(private val bridge: UniffiBridge) : JoJoCoreClient {
 
-    // ---- Bridge records: the wire shapes UniFFI will generate -------------
-
-    /** Mirrors the Rust `ClipSummaryRecord` (snake_case, as UniFFI emits). */
-    data class UniffiClipSummary(
-        val id: Long,
-        val title: String,
-        val current_step: Int,
-        val pass_count: Int,
-        val pass_target: Int,
-        val needs_work_count: Int,
-        val progress_percent: Int,
-        val last_position_ms: Long,
-        val last_watched_at: String?,
-        val local_media_path: String?,
-        val content_hash: String?,
-    )
-
-    data class UniffiSubtitleCue(
-        val id: String,
-        val start_time_ms: Long,
-        val end_time_ms: Long,
-        val text: String,
-    )
-
-    data class UniffiSubtitleTrack(
-        val id: Long,
-        val clip_id: Long,
-        val format: String,
-        val language: String?,
-        val role: String?, // "native" | "target"
-        val is_generated: Boolean,
-        val cues: List<UniffiSubtitleCue>,
-    )
-
-    data class UniffiLineProgress(val cue_index: Int, val drill_count: Int, val needs_work: Boolean)
-
-    data class UniffiAbLoop(
-        val id: Long,
-        val clip_id: Long,
-        val start_time_ms: Long,
-        val end_time_ms: Long,
-        val label: String?,
-    )
-
-    data class UniffiPlaybackPosition(val position_ms: Long, val playback_rate: Float)
-
-    data class UniffiLlmConfig(
-        val base_url: String,
-        val model: String,
-        val api_key: String?,
-        val native_language: String,
-        val target_language: String,
-    )
-
-    data class UniffiUsageContext(val example: String, val explanation: String)
-    data class UniffiGrammarNote(val point: String, val explanation: String)
-    data class UniffiVocabularyItem(val word: String, val definition: String, val pronunciation: String)
-
-    data class UniffiLlmResponse(
-        val translation: String,
-        val usage_context: List<UniffiUsageContext>,
-        val grammar_notes: List<UniffiGrammarNote>,
-        val vocabulary: List<UniffiVocabularyItem>,
-    )
-
-    data class UniffiSyncOutcome(val peers_found: Int, val clips_merged: Int, val clips_mirrored: Int)
-
-    // ---- The seam T5 implements against the generated bindings ------------
-
+    /**
+     * The UniFFI wire contract. Method-for-method the slice of the generated
+     * `dev.jojo.listen.core.JoJoCore` API (+ the `segmentWords` free
+     * function) that [JoJoCoreClient] consumes. Throws
+     * [UniffiCoreException] on core failure; the adapter translates it.
+     */
     interface UniffiBridge {
         fun listClips(): List<UniffiClipSummary>
-        fun getSubtitles(clipId: Long, role: String): UniffiSubtitleTrack?
-        fun getLineProgress(clipId: Long): List<UniffiLineProgress>
-        fun setClipStep(clipId: Long, step: Int)
-        fun incrementPass(clipId: Long): Int
-        fun setPassCount(clipId: Long, passCount: Int)
-        fun setPassTarget(clipId: Long, passTarget: Int)
-        fun incrementDrill(clipId: Long, cueIndex: Int): Int
-        fun setNeedsWork(clipId: Long, cueIndex: Int, needsWork: Boolean)
-        fun getAbLoops(clipId: Long): List<UniffiAbLoop>
-        fun saveAbLoop(clipId: Long, startTimeMs: Long, endTimeMs: Long, label: String?): Long
+        fun getSubtitleTracks(videoId: Long): List<UniffiSubtitleTrack>
+        fun segmentWords(text: String): List<UniffiWordToken>
+        fun getLineProgress(videoId: Long): List<UniffiLineProgress>
+        fun setClipStep(videoId: Long, step: Int)
+        fun incrementPass(videoId: Long): Int
+        fun setPassCount(videoId: Long, passCount: Int)
+        fun setPassTarget(videoId: Long, passTarget: Int)
+        fun incrementDrill(videoId: Long, cueIndex: Int): Int
+        fun setNeedsWork(videoId: Long, cueIndex: Int, needsWork: Boolean)
+        fun getAbLoops(videoId: Long): List<UniffiAbLoop>
+        fun insertAbLoop(videoId: Long, startTimeSecs: Double, endTimeSecs: Double, label: String?): Long
         fun deleteAbLoop(loopId: Long)
-        fun saveProgress(clipId: Long, positionMs: Long, playbackRate: Float)
-        fun getProgress(clipId: Long): UniffiPlaybackPosition?
-        fun analyzeSentence(sentence: String, context: List<String>, config: UniffiLlmConfig): UniffiLlmResponse
-        fun translateCueToNative(cueText: String, context: List<String>, config: UniffiLlmConfig): String
+        fun saveProgress(videoId: Long, positionSecs: Double, playbackRate: Double, lastPositionMs: Long)
+        fun getProgress(videoId: Long): UniffiWatchProgress?
+        fun analyzeSentence(sentence: String, context: List<String>, apiKey: String): UniffiLlmResponse
+        fun analyzeWord(word: String, context: List<String>, apiKey: String): UniffiLlmResponse
+        fun translateNativeLines(lines: List<String>, apiKey: String): List<String>
         fun getSetting(key: String): String?
         fun setSetting(key: String, value: String)
-        fun syncNow(): UniffiSyncOutcome
-    }
-
-    /**
-     * Placeholder bridge until T5 copies the generated Kotlin + `.so` in.
-     * Fails loudly rather than silently pretending the core is there.
-     */
-    object UniffiBridgeNotWired : UniffiBridge {
-        private fun notWired(): Nothing =
-            throw JoJoCoreException(
-                "UniFFI bindings are not wired yet (T5). Build the Rust core " +
-                    "(T1), copy the generated `uniffi/jojo_uniffi` Kotlin + " +
-                    "libjojo_uniffi.so into this project, and implement " +
-                    "UniffiBridgeImpl over uniffi.jojo_uniffi.JoJoCore.",
-            )
-
-        override fun listClips(): List<UniffiClipSummary> = notWired()
-        override fun getSubtitles(clipId: Long, role: String): UniffiSubtitleTrack? = notWired()
-        override fun getLineProgress(clipId: Long): List<UniffiLineProgress> = notWired()
-        override fun setClipStep(clipId: Long, step: Int) = notWired()
-        override fun incrementPass(clipId: Long): Int = notWired()
-        override fun setPassCount(clipId: Long, passCount: Int) = notWired()
-        override fun setPassTarget(clipId: Long, passTarget: Int) = notWired()
-        override fun incrementDrill(clipId: Long, cueIndex: Int): Int = notWired()
-        override fun setNeedsWork(clipId: Long, cueIndex: Int, needsWork: Boolean) = notWired()
-        override fun getAbLoops(clipId: Long): List<UniffiAbLoop> = notWired()
-        override fun saveAbLoop(clipId: Long, startTimeMs: Long, endTimeMs: Long, label: String?): Long = notWired()
-        override fun deleteAbLoop(loopId: Long) = notWired()
-        override fun saveProgress(clipId: Long, positionMs: Long, playbackRate: Float) = notWired()
-        override fun getProgress(clipId: Long): UniffiPlaybackPosition? = notWired()
-        override fun analyzeSentence(
-            sentence: String,
-            context: List<String>,
-            config: UniffiLlmConfig,
-        ): UniffiLlmResponse = notWired()
-
-        override fun translateCueToNative(cueText: String, context: List<String>, config: UniffiLlmConfig): String =
-            notWired()
-
-        override fun getSetting(key: String): String? = notWired()
-        override fun setSetting(key: String, value: String) = notWired()
-        override fun syncNow(): UniffiSyncOutcome = notWired()
+        fun syncNow(timeoutSecs: ULong): UniffiSyncRoundOutcome
+        fun startSyncListener()
+        fun stopSyncListener()
     }
 
     // ---- Mapping helpers (pure, tested) -----------------------------------
 
+    /** Generated record → the domain Clip the Library ledger renders. */
     internal fun UniffiClipSummary.toDomain(): ClipSummary = ClipSummary(
         id = id,
-        title = title,
-        currentStep = StudyStep.fromInt(current_step),
-        passCount = pass_count,
-        passTarget = pass_target,
-        needsWorkCount = needs_work_count,
-        progressPercent = progress_percent,
-        lastPositionMs = last_position_ms,
-        lastWatchedAt = last_watched_at,
-        localMediaPath = local_media_path,
-        contentHash = content_hash,
+        title = fileName,
+        currentStep = StudyStep.fromInt(currentStep),
+        passCount = passCount,
+        passTarget = passTarget,
+        needsWorkCount = needsWorkCount.toInt(),
+        progressPercent = progressPercent(lastPositionSeconds, duration),
+        lastPositionMs = lastPositionSeconds?.secsToMs() ?: 0L,
+        lastWatchedAt = lastWatchedAt,
+        localMediaPath = filePath,
+        contentHash = contentHash,
     )
+
+    /** Whole-clip watch progress, 0..100, from the core's raw seconds. */
+    private fun progressPercent(positionSecs: Double?, durationSecs: Double?): Int {
+        if (positionSecs == null || durationSecs == null || durationSecs <= 0.0) return 0
+        return (positionSecs / durationSecs * 100).toInt().coerceIn(0, 100)
+    }
 
     internal fun UniffiSubtitleTrack.toDomain(): SubtitleTrack = SubtitleTrack(
         id = id,
-        clipId = clip_id,
+        clipId = videoId,
         format = format,
         language = language,
-        role = when (role) {
-            "native" -> SubtitleRole.NATIVE
-            "target" -> SubtitleRole.TARGET
-            else -> null
-        },
-        isGenerated = is_generated,
-        cues = cues.map { SubtitleCue(it.id, it.start_time_ms, it.end_time_ms, it.text) },
+        role = role?.toDomain(),
+        isGenerated = isGenerated,
+        cues = cues.map { it.toDomain() },
+    )
+
+    /** The core speaks seconds; the domain speaks milliseconds. */
+    internal fun UniffiSubtitleCue.toDomain(): SubtitleCue = SubtitleCue(
+        id = id,
+        startTimeMs = startTime.secsToMs(),
+        endTimeMs = endTime.secsToMs(),
+        text = text,
+    )
+
+    internal fun UniffiWordToken.toDomain(): WordToken = WordToken(
+        word = word,
+        isPunctuation = isPunctuation,
+        startIndex = startIndex.toInt(),
+        endIndex = endIndex.toInt(),
     )
 
     internal fun UniffiLineProgress.toDomain(): LineProgress =
-        LineProgress(cue_index, drill_count, needs_work)
+        LineProgress(cueIndex, drillCount, needsWork)
 
-    internal fun UniffiAbLoop.toDomain(): AbLoop = AbLoop(id, clip_id, start_time_ms, end_time_ms, label)
+    internal fun UniffiAbLoop.toDomain(): AbLoop = AbLoop(
+        id = id,
+        clipId = videoId,
+        startTimeMs = startTime.secsToMs(),
+        endTimeMs = endTime.secsToMs(),
+        label = label,
+    )
+
+    internal fun UniffiWatchProgress.toDomain(): PlaybackPosition =
+        PlaybackPosition(positionSecsToMs(), playbackRate.toFloat())
 
     internal fun UniffiLlmResponse.toDomain(): LlmResponse = LlmResponse(
         translation = translation,
-        usageContext = usage_context.map { LlmUsageContext(it.example, it.explanation) },
-        grammarNotes = grammar_notes.map { LlmGrammarNote(it.point, it.explanation) },
+        usageContext = usageContext.map { LlmUsageContext(it.example, it.explanation) },
+        grammarNotes = grammarNotes.map { LlmGrammarNote(it.point, it.explanation) },
         vocabulary = vocabulary.map { LlmVocabularyItem(it.word, it.definition, it.pronunciation) },
     )
 
-    internal fun LlmConfig.toBridge(): UniffiLlmConfig = UniffiLlmConfig(
-        base_url = baseUrl,
-        model = model,
-        api_key = apiKey,
-        native_language = nativeLanguage,
-        target_language = targetLanguage,
+    internal fun UniffiSyncRoundOutcome.toDomain(): SyncRoundOutcome = SyncRoundOutcome(
+        peersFound = peersFound.toInt(),
+        clipsMerged = clipsMerged.toInt(),
+        // "Mirrored" in the Library toast is what came IN from the peer.
+        clipsMirrored = clipsMirroredIn.toInt(),
     )
 
-    // ---- JoJoCoreClient (mapping only, no logic) ---------------------------
+    internal fun SubtitleRole.toUniffi(): UniffiSubtitleRole = when (this) {
+        SubtitleRole.NATIVE -> UniffiSubtitleRole.NATIVE
+        SubtitleRole.TARGET -> UniffiSubtitleRole.TARGET
+    }
 
-    override suspend fun listClips(): List<ClipSummary> = bridge.listClips().map { it.toDomain() }
+    internal fun UniffiSubtitleRole.toDomain(): SubtitleRole = when (this) {
+        UniffiSubtitleRole.NATIVE -> SubtitleRole.NATIVE
+        UniffiSubtitleRole.TARGET -> SubtitleRole.TARGET
+    }
 
-    override suspend fun getSubtitles(clipId: Long, role: SubtitleRole): SubtitleTrack? =
-        bridge.getSubtitles(clipId, role.name.lowercase())?.toDomain()
+    /** The core's fieldless error variants, given readable local messages. */
+    internal fun UniffiCoreException.toDomain(): JoJoCoreException = JoJoCoreException(
+        when (this) {
+            is dev.jojo.listen.core.CoreException.Database -> "database error"
+            is dev.jojo.listen.core.CoreException.Io -> "storage error"
+            is dev.jojo.listen.core.CoreException.Llm -> "llm error — the request failed"
+            is dev.jojo.listen.core.CoreException.Sync -> "sync error — LAN sync failed"
+            is dev.jojo.listen.core.CoreException.InvalidInput -> "invalid input — is the API key set?"
+            is dev.jojo.listen.core.CoreException.NotFound -> "not found"
+        },
+    )
+
+    /** The Keystore-held key, per call — never persisted, never cached here. */
+    internal fun LlmConfig.requireApiKey(): String =
+        apiKey?.takeIf { it.isNotBlank() }
+            ?: throw JoJoCoreException("API key is not set — add it in Settings.")
+
+    private fun Double.secsToMs(): Long = (this * MILLIS_PER_SECOND).roundToLong()
+
+    private fun Long.msToSecs(): Double = this / MILLIS_PER_SECOND
+
+    private fun UniffiWatchProgress.positionSecsToMs(): Long =
+        (positionSeconds * MILLIS_PER_SECOND).roundToLong()
+
+    // ---- JoJoCoreClient (mapping only, never on the main thread) ----------
+
+    override suspend fun listClips(): List<ClipSummary> =
+        onIo { bridge.listClips().map { it.toDomain() } }
+
+    override suspend fun getSubtitles(clipId: Long, role: SubtitleRole): SubtitleTrack? = onIo {
+        // The core keeps one track per (clip, role); when both an attached
+        // file and an LLM-generated track exist (ADR-0002), the file wins.
+        val wanted = role.toUniffi()
+        bridge.getSubtitleTracks(clipId)
+            .filter { it.role == wanted }
+            .let { roleTracks -> roleTracks.firstOrNull { !it.isGenerated } ?: roleTracks.firstOrNull() }
+            ?.toDomain()
+    }
 
     override suspend fun segmentText(text: String): List<WordToken> =
-        EnglishWordSegmenter.segment(text)
+        onIo { bridge.segmentWords(text).map { it.toDomain() } }
 
     override suspend fun getLineProgress(clipId: Long): List<LineProgress> =
-        bridge.getLineProgress(clipId).map { it.toDomain() }
+        onIo { bridge.getLineProgress(clipId).map { it.toDomain() } }
 
     override suspend fun setClipStep(clipId: Long, step: StudyStep) =
-        bridge.setClipStep(clipId, step.value)
+        onIo { bridge.setClipStep(clipId, step.value) }
 
-    override suspend fun incrementPass(clipId: Long): Int = bridge.incrementPass(clipId)
+    override suspend fun incrementPass(clipId: Long): Int = onIo { bridge.incrementPass(clipId) }
 
     override suspend fun setPassCount(clipId: Long, passCount: Int) =
-        bridge.setPassCount(clipId, passCount.coerceAtLeast(0))
+        onIo { bridge.setPassCount(clipId, passCount.coerceAtLeast(0)) }
 
     override suspend fun setPassTarget(clipId: Long, passTarget: Int) =
-        bridge.setPassTarget(clipId, passTarget.coerceAtLeast(1))
+        onIo { bridge.setPassTarget(clipId, passTarget.coerceAtLeast(1)) }
 
     override suspend fun incrementDrill(clipId: Long, cueIndex: Int): Int =
-        bridge.incrementDrill(clipId, cueIndex)
+        onIo { bridge.incrementDrill(clipId, cueIndex) }
 
     override suspend fun setNeedsWork(clipId: Long, cueIndex: Int, needsWork: Boolean) =
-        bridge.setNeedsWork(clipId, cueIndex, needsWork)
+        onIo { bridge.setNeedsWork(clipId, cueIndex, needsWork) }
 
     override suspend fun getAbLoops(clipId: Long): List<AbLoop> =
-        bridge.getAbLoops(clipId).map { it.toDomain() }
+        onIo { bridge.getAbLoops(clipId).map { it.toDomain() } }
 
     override suspend fun saveAbLoop(clipId: Long, startTimeMs: Long, endTimeMs: Long, label: String?): Long =
-        bridge.saveAbLoop(clipId, startTimeMs, endTimeMs, label)
+        onIo { bridge.insertAbLoop(clipId, startTimeMs.msToSecs(), endTimeMs.msToSecs(), label) }
 
-    override suspend fun deleteAbLoop(loopId: Long) = bridge.deleteAbLoop(loopId)
+    override suspend fun deleteAbLoop(loopId: Long) = onIo { bridge.deleteAbLoop(loopId) }
 
-    override suspend fun saveProgress(clipId: Long, positionMs: Long, playbackRate: Float) =
-        bridge.saveProgress(clipId, positionMs, playbackRate)
+    override suspend fun saveProgress(clipId: Long, positionMs: Long, playbackRate: Float) = onIo {
+        // The core also keeps an ms epoch stamp (drives last_watched_at).
+        bridge.saveProgress(
+            videoId = clipId,
+            positionSecs = positionMs.msToSecs(),
+            playbackRate = playbackRate.toDouble(),
+            lastPositionMs = System.currentTimeMillis(),
+        )
+    }
 
     override suspend fun getProgress(clipId: Long): PlaybackPosition? =
-        bridge.getProgress(clipId)?.let { PlaybackPosition(it.position_ms, it.playback_rate) }
+        onIo { bridge.getProgress(clipId)?.toDomain() }
 
     override suspend fun analyzeSentence(sentence: String, context: List<String>, config: LlmConfig): LlmResponse =
-        bridge.analyzeSentence(sentence, context, config.toBridge()).toDomain()
+        onIo { bridge.analyzeSentence(sentence, context, config.requireApiKey()).toDomain() }
+
+    override suspend fun analyzeWord(word: String, context: List<String>, config: LlmConfig): LlmResponse =
+        onIo { bridge.analyzeWord(word, context, config.requireApiKey()).toDomain() }
 
     override suspend fun translateCueToNative(cueText: String, context: List<String>, config: LlmConfig): String =
-        bridge.translateCueToNative(cueText, context, config.toBridge())
+        onIo {
+            // The core exposes the batch form (ADR-0002); one cue in, one out.
+            bridge.translateNativeLines(listOf(cueText), config.requireApiKey())
+                .firstOrNull()
+                ?: throw JoJoCoreException("no native translation returned for the cue")
+        }
 
-    override suspend fun getSetting(key: String): String? = bridge.getSetting(key)
+    override suspend fun getSetting(key: String): String? = onIo { bridge.getSetting(key) }
 
-    override suspend fun setSetting(key: String, value: String) = bridge.setSetting(key, value)
+    override suspend fun setSetting(key: String, value: String) = onIo { bridge.setSetting(key, value) }
 
     override suspend fun syncNow(): SyncRoundOutcome =
-        bridge.syncNow().let { SyncRoundOutcome(it.peers_found, it.clips_merged, it.clips_mirrored) }
+        onIo { bridge.syncNow(SYNC_BROWSE_TIMEOUT_SECS).toDomain() }
+
+    override suspend fun startSyncListener() = onIo { bridge.startSyncListener() }
+
+    override suspend fun stopSyncListener() = onIo { bridge.stopSyncListener() }
+
+    /** Blocking bridge work stays off the main thread; core errors localize. */
+    private suspend fun <T> onIo(block: () -> T): T = withContext(Dispatchers.IO) {
+        try {
+            block()
+        } catch (error: UniffiCoreException) {
+            throw error.toDomain()
+        }
+    }
+
+    companion object {
+        private const val MILLIS_PER_SECOND = 1000.0
+
+        /** How long one sync round browses mDNS for peers before giving up. */
+        val SYNC_BROWSE_TIMEOUT_SECS = 5UL
+    }
 }
