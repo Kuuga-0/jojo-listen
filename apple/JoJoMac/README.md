@@ -50,8 +50,8 @@ replaces the legacy Tauri desktop shell.
 
 ## Global shortcuts (macOS prefix ⌃⌘)
 
-Mirrors `src-tauri/src/shortcuts.rs` plus two Step-4 study actions,
-registered via Carbon `RegisterEventHotKey`:
+Mirrors the legacy (removed) Tauri shortcut registry plus two Step-4 study
+actions, registered via Carbon `RegisterEventHotKey`:
 
 | Action | Key | Action | Key |
 |---|---|---|---|

@@ -4,8 +4,8 @@ import Foundation
 // MARK: - MacShortcutAction
 
 /// One global keyboard action. The table mirrors the legacy Tauri
-/// shortcut layer (`src-tauri/src/shortcuts.rs` — 18 actions, macOS
-/// prefix `Control+Command+`) plus the two Step-4 study actions the
+/// shortcut layer (18 actions, macOS prefix `Control+Command+`; removed
+/// with the Tauri app in T5) plus the two Step-4 study actions the
 /// native shell adds (`⌃⌘D` drill, `⌃⌘M` needs-work).
 public enum MacShortcutAction: String, CaseIterable, Sendable {
 
@@ -76,7 +76,7 @@ public enum MacShortcutAction: String, CaseIterable, Sendable {
     }
 
     /// The macOS modifier mask: **Control+Command** (the unified prefix
-    /// from `docs/frontend/window-chrome.md`).
+    /// the legacy web shell's window-chrome guideline introduced).
     public var modifiers: UInt32 {
         UInt32(controlKey | cmdKey)
     }

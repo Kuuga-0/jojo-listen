@@ -5,8 +5,8 @@ package com.jojo.listen.core
  * contract: Clip, Step, Pass, Drill count, Drill mode, Needs-work, Mirror,
  * Merge). All times are **milliseconds** (Long).
  *
- * These types mirror the Rust core (`src-tauri/src/db/models.rs`, sync wire
- * records) one-for-one so the UniFFI adapter (T5) is a pure mapping exercise.
+ * These types mirror the Rust core's records (db models + sync wire
+ * records) one-for-one so the UniFFI adapter is a pure mapping exercise.
  */
 
 // ---------------------------------------------------------------------------

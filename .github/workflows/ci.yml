@@ -1,0 +1,109 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+jobs:
+  # The shared Rust core: domain logic, SQLite, sync, LLM, subtitles.
+  rust-core:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Install Rust toolchain
+        uses: dtolnay/rust-toolchain@stable
+        with:
+          components: clippy
+
+      - name: Cache cargo
+        uses: Swatinem/rust-cache@v2
+
+      - name: Test (workspace)
+        run: cargo test --workspace
+
+      - name: Clippy (workspace)
+        run: cargo clippy --workspace --all-targets
+
+      - name: Check (workspace)
+        run: cargo check --workspace
+
+  # The Apple shells: JoJoKit / JoJoMac / JoJoIOS over the real Rust
+  # core via UniFFI (xcframework built first — the binary target and the
+  # generated Swift bindings are never committed).
+  apple-shells:
+    runs-on: macos-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Install Rust toolchain
+        uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: aarch64-apple-darwin,aarch64-apple-ios,aarch64-apple-ios-sim
+
+      - name: Cache cargo
+        uses: Swatinem/rust-cache@v2
+
+      - name: Build JoJoCoreFFI.xcframework + Swift bindings
+        run: JOJO_PROFILE=debug ./scripts/build-apple-xcframework.sh --all-targets
+
+      - name: Test JoJoKit (incl. LiveJoJoCoreClient over the real core)
+        run: swift test
+        working-directory: apple/JoJoKit
+
+      - name: Test JoJoMac (macOS shell, linked against the real core)
+        run: swift test
+        working-directory: apple/JoJoMac
+
+      - name: Test JoJoIOS (iOS Companion shell, host build)
+        run: swift test
+        working-directory: apple/JoJoIOS
+
+      - name: Typecheck the iOS app against the iOS Simulator SDK
+        run: ./scripts/typecheck-ios.sh
+        working-directory: apple/JoJoIOS
+
+      - name: Generate the Xcode project (XcodeGen)
+        run: xcodegen generate --spec apple/project.yml
+
+  # The Android shell: Jetpack Compose + Media3 over the same core,
+  # cross-compiled to .so libraries and driven through UniFFI Kotlin.
+  android-shell:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Install Rust toolchain
+        uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: aarch64-linux-android,x86_64-linux-android
+
+      - name: Cache cargo
+        uses: Swatinem/rust-cache@v2
+
+      - name: Set up JDK 17
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "17"
+
+      - name: Set up Android SDK + NDK
+        uses: android-actions/setup-android@v3
+
+      - name: Install NDK
+        run: sdkmanager --install "ndk;27.0.12077973" >/dev/null
+
+      - name: Build the Rust core for Android (JNI libs + Kotlin bindings)
+        run: JOJO_PROFILE=debug ./scripts/build-android-libs.sh
+        env:
+          ANDROID_NDK_HOME: ${{ env.ANDROID_SDK_ROOT }}/ndk/27.0.12077973
+
+      - name: Test + build the app
+        run: |
+          ./gradlew :app:testDebugUnitTest :app:compileDebugKotlin :app:assembleDebug --no-daemon
+        working-directory: android
+
+      - name: Verify the Rust core is inside the APK
+        run: |
+          unzip -l android/app/build/outputs/apk/debug/app-debug.apk | grep "libjojo_uniffi.so"

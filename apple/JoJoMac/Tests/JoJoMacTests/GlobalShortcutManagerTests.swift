@@ -47,7 +47,7 @@ struct GlobalShortcutManagerTests {
 
     @Test
     func actionTableMirrorsTheLegacyShortcutRegistryPlusStudyActions() {
-        // The 18 legacy ids from src-tauri/src/shortcuts.rs …
+        // The 18 legacy ids (from the removed Tauri shortcut registry) …
         let legacy = [
             "play_pause", "seek_backward", "seek_forward", "prev_subtitle", "next_subtitle",
             "set_a_point", "set_b_point", "toggle_ab_loop", "clear_ab_loop",

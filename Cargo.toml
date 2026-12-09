@@ -1,14 +1,12 @@
-# JoJo Listen — shared native core workspace (ADR-0004).
+# JoJo Listen — the full-stack native workspace (ADR-0004, completed).
 #
-# `core/jojo-core` is the pure-Rust domain engine shared by every native shell
-# (macOS, iOS, Android) and `core/jojo-uniffi` exposes it over UniFFI.
-# `src-tauri/` is excluded on purpose: the legacy Tauri app stays buildable on
-# its own while the native shells are ported (removed in T5), so
-# `cargo test --workspace` here never pulls a single Tauri crate.
+# `core/jojo-core` is the pure-Rust domain engine shared by every native
+# shell (macOS, iOS, Android) and `core/jojo-uniffi` exposes it over
+# UniFFI to Swift (`apple/`) and Kotlin (`android/`). The legacy
+# Tauri/React app is gone; zero WebView, zero Node.
 [workspace]
 resolver = "2"
 members = ["core/jojo-core", "core/jojo-uniffi"]
-exclude = ["src-tauri"]
 
 [workspace.package]
 version = "0.1.0"
