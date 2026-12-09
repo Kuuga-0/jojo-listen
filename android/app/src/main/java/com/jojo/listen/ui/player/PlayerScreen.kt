@@ -12,8 +12,10 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
@@ -44,6 +46,8 @@ import com.jojo.listen.platform.HapticFeedback
 import com.jojo.listen.playback.Media3PlaybackEngine
 import com.jojo.listen.playback.NoopPlaybackEngine
 import com.jojo.listen.playback.PlayerConnection
+import com.jojo.listen.remote.RemoteController
+import com.jojo.listen.remote.RemoteProtocol.RemoteConnectionState
 import com.jojo.listen.ui.components.HairlineDivider
 import com.jojo.listen.ui.components.NightIconButton
 import com.jojo.listen.ui.theme.JoJoColors
@@ -59,12 +63,18 @@ import com.jojo.listen.ui.theme.JoJoType
  * binds a `MediaController` to it, so playback (and lock-screen control)
  * survives leaving the screen — audio-only pocket listening is a deliberate
  * state, not an accident.
+ *
+ * [remote], when present, bridges this study surface to the BLE Remote:
+ * rotary / button commands land on it and its pocket feedback mirrors what
+ * just happened on screen. An Iris dot + battery pill in the top bar says
+ * the link is live — nothing shows when it isn't.
  */
 @Composable
 fun PlayerScreen(
     client: JoJoCoreClient,
     clipId: Long,
     haptics: HapticFeedback,
+    remote: RemoteController? = null,
     onBack: () -> Unit,
     apiKeyProvider: suspend () -> String?,
 ) {
@@ -97,6 +107,17 @@ fun PlayerScreen(
         }
     }
 
+    // This study surface is what the BLE Remote drives while it's on screen.
+    val remoteController = remote
+    LaunchedEffect(remoteController, viewModel) {
+        remoteController?.attachPlayer(viewModel)
+    }
+    DisposableEffect(remoteController, viewModel) {
+        onDispose {
+            remoteController?.detachPlayer(viewModel)
+        }
+    }
+
     // A–B messages are one-shots: show, then clear quietly.
     val abMessage = state.abMessage
     LaunchedEffect(abMessage) {
@@ -125,6 +146,7 @@ fun PlayerScreen(
             title = state.clip?.title ?: "…",
             videoVisible = state.videoVisible,
             needsWorkCount = state.lines.values.count { it.needsWork },
+            remote = remoteController,
             onBack = onBack,
             onToggleVideo = viewModel::toggleVideo,
             onOpenNeedsWork = viewModel::openNeedsWorkSheet,
@@ -206,6 +228,7 @@ private fun PlayerTopBar(
     title: String,
     videoVisible: Boolean,
     needsWorkCount: Int,
+    remote: RemoteController?,
     onBack: () -> Unit,
     onToggleVideo: () -> Unit,
     onOpenNeedsWork: () -> Unit,
@@ -228,6 +251,15 @@ private fun PlayerTopBar(
             maxLines = 1,
             modifier = Modifier.weight(1f),
         )
+        // The pocket link's quiet tell: an Iris dot + battery, only while
+        // the Remote is connected — nothing at all otherwise.
+        val connection =
+            if (remote != null) remote.connectionState.collectAsStateWithLifecycle().value else null
+        val connected = connection as? RemoteConnectionState.Connected
+        if (connected != null) {
+            RemotePill(batteryPercent = connected.batteryPercent)
+            Spacer(Modifier.width(4.dp))
+        }
         NightIconButton(
             icon = if (videoVisible) Icons.Filled.Headphones else Icons.Filled.Videocam,
             contentDescription = if (videoVisible) "Audio-only view" else "Video view",
@@ -238,6 +270,33 @@ private fun PlayerTopBar(
             icon = Icons.Filled.Flag,
             contentDescription = "Needs-work list ($needsWorkCount)",
             onClick = onOpenNeedsWork,
+        )
+    }
+}
+
+/**
+ * The Iris status pill (DESIGN.md "the one live moment"): a 6dp Iris dot +
+ * the Remote's battery in mono — hairline-glass, never a saturated fill.
+ */
+@Composable
+private fun RemotePill(batteryPercent: Int?) {
+    Row(
+        modifier = Modifier
+            .height(28.dp)
+            .background(JoJoColors.GlassFill, CircleShape)
+            .padding(horizontal = 10.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = androidx.compose.foundation.layout.Arrangement.spacedBy(6.dp),
+    ) {
+        Box(
+            modifier = Modifier
+                .size(6.dp)
+                .background(JoJoColors.Iris, CircleShape),
+        )
+        androidx.compose.material3.Text(
+            text = if (batteryPercent != null) "$batteryPercent%" else "remote",
+            style = JoJoType.mono,
+            color = JoJoColors.InkMuted,
         )
     }
 }

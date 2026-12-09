@@ -288,10 +288,17 @@ class PlayerViewModel(
     }
 
     /** Speed cycler: 0.5x … 2.0x (mono, widths stable). */
-    fun cycleSpeed() {
+    fun cycleSpeed() = cycleSpeed(+1)
+
+    /**
+     * The Remote's rotary `CycleSpeed(±1)`: step forward or back through
+     * the speed stops (the in-app button is just [cycleSpeed] `+1`).
+     */
+    fun cycleSpeed(delta: Int) {
         val current = _state.value.playbackRate
-        val next = PLAYBACK_RATES[((PLAYBACK_RATES.indexOf(current) + 1)
-            .mod(PLAYBACK_RATES.size)).coerceAtLeast(0)]
+        val index = PLAYBACK_RATES.indexOf(current).takeIf { it >= 0 }
+            ?: PLAYBACK_RATES.indexOf(DEFAULT_PLAYBACK_RATE)
+        val next = PLAYBACK_RATES[(index + delta).mod(PLAYBACK_RATES.size)]
         engineController?.setPlaybackRate(next)
         _state.update { it.copy(playbackRate = next) }
     }
@@ -562,5 +569,8 @@ class PlayerViewModel(
 
         /** Speed cycler stops, mono-rendered: 0.5x … 2.0x. */
         val PLAYBACK_RATES = listOf(0.5f, 0.75f, 1.0f, 1.25f, 1.5f, 2.0f)
+
+        /** The fallback stop when the stored rate is off the ladder. */
+        const val DEFAULT_PLAYBACK_RATE = 1.0f
     }
 }

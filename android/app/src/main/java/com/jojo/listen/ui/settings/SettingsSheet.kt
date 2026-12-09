@@ -30,6 +30,8 @@ import androidx.lifecycle.viewmodel.compose.viewModel
 import androidx.lifecycle.viewmodel.initializer
 import androidx.lifecycle.viewmodel.viewModelFactory
 import com.jojo.listen.core.JoJoCoreClient
+import com.jojo.listen.remote.RemoteController
+import com.jojo.listen.remote.RemoteProtocol.RemoteConnectionState
 import com.jojo.listen.ui.components.NightGlassButton
 import com.jojo.listen.ui.components.NightSpinner
 import com.jojo.listen.ui.theme.JoJoColors
@@ -48,6 +50,7 @@ import kotlinx.coroutines.delay
 @Composable
 fun SettingsSheet(
     client: JoJoCoreClient,
+    remote: RemoteController? = null,
     secrets: com.jojo.listen.security.SecretStore = com.jojo.listen.ui.settings.InMemorySecretStore(),
     onDismiss: () -> Unit,
 ) {
@@ -133,6 +136,12 @@ fun SettingsSheet(
                 )
             }
 
+            // BLE Remote (the DinMeter): status + the one Connect tap that
+            // asks for permissions. Quiet Night-Glass row, no settings beyond it.
+            if (remote != null) {
+                RemoteSection(remote = remote)
+            }
+
             // LAN sync status — quiet, informational, no settings to touch.
             Text(
                 text = "LAN sync · same WiFi as your desktop JoJo. Sync runs from the Library's Sync now.",
@@ -192,6 +201,51 @@ private fun NightInput(
         )
         if (hint != null) {
             Text(hint, style = JoJoType.caption, color = JoJoColors.InkMuted)
+        }
+    }
+}
+
+/**
+ * The Remote row: what the pocket link is doing, plus the single **Connect**
+ * tap that asks for the BLE runtime permissions (never on launch). When the
+ * DinMeter is live it reads its battery so a dying Remote is visible before
+ * the commute ends.
+ */
+@Composable
+private fun RemoteSection(remote: RemoteController) {
+    val connection by remote.connectionState.collectAsStateWithLifecycle()
+    val connected = connection as? RemoteConnectionState.Connected
+
+    Row(
+        modifier = Modifier.fillMaxWidth(),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Column(Modifier.weight(1f)) {
+            Text("Remote", style = JoJoType.body)
+            Text(
+                text = when (val state = connection) {
+                    is RemoteConnectionState.Scanning -> "Scanning for JoJo Remote…"
+                    is RemoteConnectionState.Connecting -> "Connecting…"
+                    is RemoteConnectionState.Connected ->
+                        if (state.batteryPercent != null) {
+                            "${state.name} · battery ${state.batteryPercent}%"
+                        } else {
+                            "${state.name} · connected"
+                        }
+                    else -> "JoJo Remote · not connected"
+                },
+                style = JoJoType.caption,
+                color = JoJoColors.InkMuted,
+            )
+        }
+        if (connected != null) {
+            NightGlassButton(text = "Disconnect", onClick = remote::disconnect)
+        } else {
+            NightGlassButton(
+                text = "Connect Remote",
+                onClick = remote::connect,
+                enabled = connection !is RemoteConnectionState.Scanning,
+            )
         }
     }
 }

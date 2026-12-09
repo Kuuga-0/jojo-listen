@@ -36,6 +36,7 @@ import androidx.lifecycle.viewmodel.viewModelFactory
 import com.jojo.listen.core.ClipSummary
 import com.jojo.listen.core.JoJoCoreClient
 import com.jojo.listen.core.SyncRoundOutcome
+import com.jojo.listen.remote.RemoteController
 import com.jojo.listen.ui.components.HairlineDivider
 import com.jojo.listen.ui.components.NightGlassButton
 import com.jojo.listen.ui.components.NightIconButton
@@ -52,10 +53,13 @@ import kotlinx.coroutines.delay
  * header (title · Sync now · settings), rows divided by hairlines — never
  * cards. The empty state teaches the next step instead of saying "nothing
  * here": connect to the same WiFi as the desktop JoJo and tap Sync now.
+ *
+ * [remote] is the BLE Remote controller — `null` in previews/tests.
  */
 @Composable
 fun LibraryScreen(
     client: JoJoCoreClient,
+    remote: RemoteController? = null,
     onOpenClip: (clipId: Long) -> Unit,
 ) {
     val viewModel: LibraryViewModel = viewModel(
@@ -91,6 +95,7 @@ fun LibraryScreen(
     if (showSettings) {
         SettingsSheet(
             client = client,
+            remote = remote,
             onDismiss = { showSettings = false },
         )
     }
