@@ -50,6 +50,7 @@ private fun PlayerPreview() {
 private fun AppPreview() {
     JoJoTheme {
         JoJoApp(
+            client = previewClient,
             haptics = previewHaptics,
             secrets = InMemorySecretStore("sk-preview"),
         )
