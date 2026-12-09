@@ -1,0 +1,2 @@
+# SwiftPM build output (the shared repo .gitignore predates the Swift shells).
+.build/

@@ -1,2 +1,0 @@
-// Stealth mode module
-export {}

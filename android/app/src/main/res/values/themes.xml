@@ -1,0 +1,11 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- Dark-only: JoJo is the night-glass teleprompter (DESIGN.md). Compose
+         owns all real theming; this is only the pre-Compose window chrome. -->
+    <style name="Theme.JoJoListen" parent="android:Theme.Material.NoActionBar">
+        <item name="android:windowBackground">@color/night_base_solid</item>
+        <item name="android:statusBarColor">@color/night_base_solid</item>
+        <item name="android:navigationBarColor">@color/night_base_solid</item>
+        <item name="android:windowLightStatusBar">false</item>
+    </style>
+</resources>
