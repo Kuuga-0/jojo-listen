@@ -3,9 +3,9 @@ import Foundation
 /// The seam between the Apple shells and the JoJo core.
 ///
 /// `InMemoryJoJoCoreClient` is the complete working implementation used by
-/// previews and tests; a future `LiveJoJoCoreClient` will wrap the UniFFI
-/// generated Swift bindings over the Rust core (T1). The method set
-/// mirrors the Rust core's command surface (`src-tauri/src/db/commands.rs`).
+/// previews and tests; `LiveJoJoCoreClient` wraps the UniFFI-generated
+/// Swift bindings over the real Rust core (`core/jojo-uniffi`). The method
+/// set mirrors the core's command surface (`core/jojo-uniffi/src/lib.rs`).
 public protocol JoJoCoreClient: Sendable {
     // Clips
     func listClips() async throws -> [ClipSummary]
@@ -41,9 +41,11 @@ public protocol JoJoCoreClient: Sendable {
     func saveProgress(videoId: Int, positionSeconds: Double, playbackRate: Double) async throws
     func getProgress(videoId: Int) async throws -> WatchProgress?
 
-    // LLM (analysis + the generated Native view)
-    func analyzeSentence(sentence: String, context: [String]) async throws -> LlmResponse
-    func translateCueToNative(videoId: Int, cueIndex: Int) async throws -> String
+    // LLM (analysis + the generated Native view). The API key is passed
+    // **per call** — sourced by the shell from the OS Keychain
+    // (`SecretStore`) and never stored in SQLite or any config file.
+    func analyzeSentence(sentence: String, context: [String], apiKey: String) async throws -> LlmResponse
+    func translateCueToNative(videoId: Int, cueIndex: Int, apiKey: String) async throws -> String
 
     // Settings (API keys live ONLY in the OS Keychain — never here)
     func getSetting(key: String) async throws -> String?
@@ -55,4 +57,12 @@ public protocol JoJoCoreClient: Sendable {
 
     // LAN sync (ADR-0003: device-to-device over WiFi)
     func syncNow() async throws -> SyncRoundOutcome
+
+    /// The background LAN sync listener (mDNS advertise + browse + accept).
+    /// The macOS shell runs it for the whole session; the iOS Companion
+    /// runs it while active. In-memory clients treat it as a no-op — an
+    /// in-memory database has nothing to sync.
+    func startSyncListener() async throws
+    /// Stops the background listener (clean: mDNS down, threads joined).
+    func stopSyncListener() async throws
 }

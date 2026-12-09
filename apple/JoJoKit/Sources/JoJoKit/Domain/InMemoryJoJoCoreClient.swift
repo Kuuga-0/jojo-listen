@@ -266,7 +266,10 @@ public actor InMemoryJoJoCoreClient: JoJoCoreClient {
 
     // MARK: - LLM
 
-    public func analyzeSentence(sentence: String, context: [String]) async throws -> LlmResponse {
+    /// The API key is accepted per call (the shell loads it from the
+    /// Keychain) but the in-memory client never needs it — it answers from
+    /// its canned-response cache.
+    public func analyzeSentence(sentence: String, context: [String], apiKey: String) async throws -> LlmResponse {
         let key = Self.textHash(sentence)
         if let cached = llmCache[key] {
             return cached
@@ -279,7 +282,7 @@ public actor InMemoryJoJoCoreClient: JoJoCoreClient {
 
     /// The LLM-generated Native gloss of one Target line (ADR-0002),
     /// cached per line like the real core caches into `llm_cache`.
-    public func translateCueToNative(videoId: Int, cueIndex: Int) async throws -> String {
+    public func translateCueToNative(videoId: Int, cueIndex: Int, apiKey: String) async throws -> String {
         let tracks = subtitles[videoId] ?? []
         guard let target = tracks.first(where: { $0.effectiveRole == .target }),
               target.cues.indices.contains(cueIndex)
@@ -323,6 +326,12 @@ public actor InMemoryJoJoCoreClient: JoJoCoreClient {
         }
         return syncOutcome ?? .noPeers
     }
+
+    /// No-op: an in-memory database has no LAN identity to advertise.
+    public func startSyncListener() async throws {}
+
+    /// No-op (the listener was never running).
+    public func stopSyncListener() async throws {}
 
     // MARK: - Helpers
 

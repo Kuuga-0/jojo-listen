@@ -16,17 +16,28 @@ public final class JoJoAppDelegate: NSObject, NSApplicationDelegate {
     public private(set) var shortcuts: GlobalShortcutManager?
     public private(set) var statusBar: StatusBarController?
     private var panel: NightGlassPanel?
+    private var container: MacAppContainer?
 
     /// The composition root. Overridable by tests / previews.
     public func applicationDidFinishLaunching(_ notification: Notification) {
         bootstrap()
     }
 
-    /// Builds the entire shell. `MacAppContainer.makeLive(coreClient:)`
-    /// is the one-line T5 snap-in point for the live UniFFI core.
+    /// Builds the entire shell over the **live Rust core** (UniFFI over
+    /// `core/jojo-core`, SQLite in Application Support) and starts the LAN
+    /// sync listener for the whole session (ADR-0003).
     private func bootstrap() {
-        // 1. The core seam (in-memory client + real Keychain until T5).
-        let container = MacAppContainer.makeDefault()
+        // 1. The core seam. A failure to open the on-disk database is
+        //    unrecoverable for a study tool — surface it and quit rather
+        //    than silently studying against nothing.
+        let container: MacAppContainer
+        do {
+            container = try MacAppContainer.makeDefault()
+        } catch {
+            presentFatalError("JoJo Listen could not open its study database", underlying: error)
+            return
+        }
+        self.container = container
 
         // 2. The single reshaping window.
         let panel = NightGlassPanel(contentRect: NSRect(
@@ -84,6 +95,10 @@ public final class JoJoAppDelegate: NSObject, NSApplicationDelegate {
 
         // 10. First load: library, settings, first-launch popover.
         Task { await shell.bootstrap() }
+
+        // 11. The LAN sync listener runs for the whole desktop session
+        //     (the desktop is the sync anchor; Companions dial in and out).
+        Task { try? await container.core.startSyncListener() }
     }
 
     /// The shortcut master-switch path for a future settings toggle —
@@ -93,6 +108,32 @@ public final class JoJoAppDelegate: NSObject, NSApplicationDelegate {
     }
 
     public func applicationWillTerminate(_ notification: Notification) {
+        // Stop the LAN sync listener cleanly: mDNS down, threads joined —
+        // never leave a ghost `_jojo-sync._tcp` service on the network.
+        if let core = container?.core {
+            // A detached task (not a main-actor Task — the main thread is
+            // about to block on the semaphore below) so the listener truly
+            // stops before the process exits: mDNS down, threads joined.
+            let stopped = DispatchSemaphore(value: 0)
+            Task.detached {
+                try? await core.stopSyncListener()
+                stopped.signal()
+            }
+            _ = stopped.wait(timeout: .now() + 2)
+        }
         shortcuts?.unregisterAll()
+    }
+
+    /// A modal critical alert for unrecoverable launch failures — honest
+    /// and loud, because silently studying against a missing database
+    /// would be worse.
+    private func presentFatalError(_ message: String, underlying error: Error) {
+        let alert = NSAlert()
+        alert.alertStyle = .critical
+        alert.messageText = message
+        alert.informativeText = "\(error)\n\nYour study data was not touched."
+        alert.addButton(withTitle: "Quit")
+        _ = alert.runModal()
+        NSApp.terminate(nil)
     }
 }

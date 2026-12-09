@@ -6,13 +6,10 @@ import JoJoKit
 ///
 /// Everything downstream (views, controllers, tests) depends on
 /// `any JoJoCoreClient` + `any SecretStore` through this container —
-/// never on a concrete client. Until T1's UniFFI bindings land, the
-/// default container runs on JoJoKit's complete in-memory client; when
-/// `LiveJoJoCoreClient` exists, T5 snaps it in with **one line**:
-///
-/// ```swift
-/// let container = MacAppContainer.makeLive(coreClient: LiveJoJoCoreClient(...))
-/// ```
+/// never on a concrete client. The default container runs on the **real
+/// Rust core** through UniFFI (`LiveJoJoCoreClient`, SQLite at
+/// `~/Library/Application Support/JoJoListen/`); tests and previews use
+/// `makeInMemory()`.
 ///
 /// API keys live **only** in the OS Keychain (`KeychainStore`) — they are
 /// passed into core LLM calls per request and never persisted by the
@@ -38,13 +35,16 @@ public final class MacAppContainer {
         self.settings = SettingsViewModel(core: core, secrets: secrets)
     }
 
-    /// The default container: the complete in-memory core + the real
-    /// Keychain store (no key ever leaves it).
-    public static func makeDefault() -> MacAppContainer {
-        MacAppContainer(core: InMemoryJoJoCoreClient(), secrets: KeychainStore())
+    /// The production container: the live Rust core over the on-disk
+    /// SQLite database (`~/Library/Application Support/JoJoListen/`) plus
+    /// the real Keychain store (no key ever leaves it). Throws when the
+    /// core cannot open its database — the app delegate surfaces that.
+    public static func makeDefault() throws -> MacAppContainer {
+        MacAppContainer(core: try LiveJoJoCoreClient.openDefault(), secrets: KeychainStore())
     }
 
-    /// The one-line T5 snap-in point for the live UniFFI core client.
+    /// The injectable live seam (tests drive a client over a fixture
+    /// database through here).
     public static func makeLive(
         coreClient: any JoJoCoreClient,
         secrets: any SecretStore = KeychainStore()

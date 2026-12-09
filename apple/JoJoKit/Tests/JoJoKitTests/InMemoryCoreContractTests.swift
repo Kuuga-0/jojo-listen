@@ -108,9 +108,9 @@ struct InMemoryCoreContractTests {
             videoId: clip.id, format: "srt", language: "en", role: .target,
             content: "1\n00:00:01,000 --> 00:00:02,000\nHello.\n"
         )
-        let first = try await core.translateCueToNative(videoId: clip.id, cueIndex: 0)
+        let first = try await core.translateCueToNative(videoId: clip.id, cueIndex: 0, apiKey: "test-key")
         #expect(!first.isEmpty)
-        let second = try await core.translateCueToNative(videoId: clip.id, cueIndex: 0)
+        let second = try await core.translateCueToNative(videoId: clip.id, cueIndex: 0, apiKey: "test-key")
         #expect(first == second, "the generated Native line is cached")
     }
 

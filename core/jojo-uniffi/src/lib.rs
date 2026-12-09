@@ -723,6 +723,13 @@ impl JoJoCore {
         map_err(engine.get_clip(video_id)).map(ClipSummary::from)
     }
 
+    /// Record a Clip's real duration once the shell's player has measured
+    /// it (the shell owns playback; the core owns the row).
+    pub fn update_clip_duration(&self, video_id: i64, duration: f64) -> Result<()> {
+        let engine = self.lock()?;
+        map_err(engine.update_clip_duration(video_id, duration))
+    }
+
     // ============== Onboarding & settings ==============
 
     /// Whether the onboarding banner has not been shown yet.

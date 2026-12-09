@@ -317,7 +317,8 @@ public final class PlayerViewModel {
         do {
             analysis = try await core.analyzeSentence(
                 sentence: sentence,
-                context: analysisContext(sentence: sentence)
+                context: analysisContext(sentence: sentence),
+                apiKey: key
             )
             isAnalyzing = false
         } catch {

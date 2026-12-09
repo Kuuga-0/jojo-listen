@@ -1,0 +1,139 @@
+# JoJo Listen — the unified Xcode project for both Apple shells
+# (ADR-0004). Declarative: `xcodegen generate` turns this spec into
+# `apple/JoJo.xcodeproj` (gitignored — regenerate, never commit).
+#
+#   /opt/homebrew/bin/xcodegen generate --spec apple/project.yml
+#
+# The app targets are thin: all shell logic lives in the local SwiftPM
+# packages (JoJoKit = shared Apple-side core incl. the UniFFI bindings
+# over the Rust core; JoJoMac / JoJoIOS = the per-platform shells), so
+# each app target compiles only its entry point and links the packages.
+# The Info.plists are generated from this spec (deterministic) — edit
+# them here, not in the generated files.
+#
+# Prerequisite: `./scripts/build-apple-xcframework.sh --all-targets` has
+# produced `JoJoKit/Frameworks/JoJoCoreFFI.xcframework` (regenerated,
+# never committed).
+
+name: JoJo
+
+options:
+  bundleIdPrefix: com.jojo.listen
+  createIntermediateGroups: true
+  deploymentTarget:
+    macOS: "14.0"
+    iOS: "17.0"
+
+packages:
+  JoJoKit:
+    path: JoJoKit
+  JoJoMac:
+    path: JoJoMac
+  JoJoIOS:
+    path: JoJoIOS
+
+settings:
+  base:
+    MARKETING_VERSION: "0.1.0"
+    CURRENT_PROJECT_VERSION: "1"
+    SWIFT_VERSION: "6.0"
+    ENABLE_USER_SCRIPT_SANDBOXING: false
+
+targets:
+  # The macOS menubar shell: AppKit + SwiftUI over the shared Rust core.
+  # Menubar-only (LSUIElement) — no Dock icon, no Cmd+Tab entry, so the
+  # tool stays covert while it is always-on-top.
+  JoJoMac:
+    type: application
+    platform: macOS
+    sources:
+      - path: JoJoMac/Sources/JoJoMac
+    dependencies:
+      - package: JoJoKit
+        product: JoJoKit
+      - package: JoJoMac
+        product: JoJoMacCore
+    info:
+      path: JoJoMac/Resources/Info.plist
+      properties:
+        CFBundleDevelopmentRegion: en
+        CFBundleDisplayName: JoJo Listen
+        CFBundleName: JoJo Listen
+        CFBundleShortVersionString: "$(MARKETING_VERSION)"
+        CFBundleVersion: "$(CURRENT_PROJECT_VERSION)"
+        LSMinimumSystemVersion: "$(MACOSX_DEPLOYMENT_TARGET)"
+        LSUIElement: true
+        NSHighResolutionCapable: true
+        # LAN sync with the Companion (ADR-0003): mDNS `_jojo-sync._tcp`.
+        NSBonjourServices:
+          - _jojo-sync._tcp
+        NSLocalNetworkUsageDescription: >-
+          JoJo Listen syncs your study library directly with your
+          Companion device over the local network. No data leaves your LAN.
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: com.jojo.listen.mac
+        PRODUCT_NAME: JoJoMac
+
+  # The iOS Companion shell: SwiftUI + AVFoundation over the same core.
+  JoJoIOS:
+    type: application
+    platform: iOS
+    sources:
+      - path: JoJoIOS/Sources/JoJoIOSApp
+        excludes:
+          - "Resources/Info.plist"
+    dependencies:
+      - package: JoJoKit
+        product: JoJoKit
+      - package: JoJoIOS
+        product: JoJoIOSCore
+    info:
+      path: JoJoIOS/Sources/JoJoIOSApp/Resources/Info.plist
+      properties:
+        CFBundleDevelopmentRegion: en
+        CFBundleDisplayName: JoJo Listen
+        CFBundleName: JoJo Listen
+        CFBundleShortVersionString: "$(MARKETING_VERSION)"
+        CFBundleVersion: "$(CURRENT_PROJECT_VERSION)"
+        UILaunchScreen: {}
+        # Playback must survive the commute: Clips keep playing with the
+        # screen locked or the app backgrounded (spokenAudio session).
+        UIBackgroundModes:
+          - audio
+        # LAN sync (ADR-0003): device-to-device over the same WiFi, local
+        # first — no server, no account, no cloud.
+        NSBonjourServices:
+          - _jojo-sync._tcp
+        NSLocalNetworkUsageDescription: >-
+          JoJo syncs your study library and 100LS progress directly with
+          your desktop over the local network. Nothing ever leaves your
+          WiFi.
+        # Night-Glass is the only appearance (DESIGN.md).
+        UIUserInterfaceStyle: Dark
+        UIRequiredDeviceCapabilities:
+          - arm64
+        UISupportedInterfaceOrientations:
+          - UIInterfaceOrientationPortrait
+          - UIInterfaceOrientationLandscapeLeft
+          - UIInterfaceOrientationLandscapeRight
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: com.jojo.listen.ios
+        PRODUCT_NAME: JoJoIOS
+        TARGETED_DEVICE_FAMILY: "1,2"
+        CODE_SIGN_STYLE: Automatic
+
+schemes:
+  JoJoMac:
+    build:
+      targets:
+        JoJoMac: all
+    run:
+      config: Debug
+  JoJoIOS:
+    build:
+      targets:
+        JoJoIOS: all
+    run:
+      config: Debug

@@ -276,6 +276,14 @@ impl JoJoEngine {
             .ok_or_else(|| CoreError::NotFound(format!("clip {video_id}")))
     }
 
+    /// Record a Clip's real duration once the shell's player has loaded
+    /// it (the shell owns playback, so only it can measure — the legacy
+    /// desktop's `update_video_duration` command, now on the shared core).
+    pub fn update_clip_duration(&self, video_id: i64, duration: f64) -> Result<()> {
+        let conn = self.lock()?;
+        Ok(db::update_video_duration(&conn, video_id, duration)?)
+    }
+
     // ============== Onboarding & settings ==============
 
     /// Whether the onboarding banner has not been shown yet (fresh install).
@@ -739,6 +747,23 @@ mod tests {
         let native = tracks.iter().find(|t| t.role == Some(SubtitleRole::Native)).unwrap();
         assert_eq!(native.cues[0].text, "Two");
         assert!(native.is_generated);
+    }
+
+    #[test]
+    fn update_clip_duration_persists_for_the_summary() {
+        let e = engine();
+        let dir = tempfile::tempdir().unwrap();
+        let video = dir.path().join("clip.mp4");
+        std::fs::write(&video, b"v").unwrap();
+        let clip = e
+            .import_clip(&video.display().to_string(), "clip.mp4", None, false)
+            .unwrap();
+        assert_eq!(clip.duration, None);
+
+        // The shell's player measured the real length.
+        e.update_clip_duration(clip.id, 187.5).unwrap();
+
+        assert_eq!(e.get_clip(clip.id).unwrap().duration, Some(187.5));
     }
 
     #[test]

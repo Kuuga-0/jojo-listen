@@ -8,7 +8,8 @@ import JoJoKit
 public struct CompanionContainer: Sendable {
 
     /// The Rust-core seam. `InMemoryJoJoCoreClient` drives previews and
-    /// tests; T5 swaps in the live UniFFI client in one line.
+    /// tests; the app entry builds the container with the live UniFFI
+    /// client (`openLive()` — `LiveJoJoCoreClient.openDefault()`).
     public let core: any JoJoCoreClient
     /// API keys live **only** in the OS Keychain (`KeychainStore` on iOS).
     public let secrets: any SecretStore
@@ -35,13 +36,21 @@ public struct CompanionContainer: Sendable {
         self.haptics = haptics
     }
 
-    /// The production bundle for the iOS device: real Keychain, real
-    /// `AVAudioSession`, real `MPNowPlayingInfoCenter`, real Taptic
-    /// Engine. Pass the live core when it exists:
+    /// The production bundle: the **live Rust core** over the sandbox's
+    /// Application Support directory (`LiveJoJoCoreClient.openDefault()`),
+    /// plus the real iOS integrations. Throws when the core cannot open
+    /// its database — the app entry treats that as unrecoverable.
     ///
-    ///     CompanionContainer.makeLive(coreClient: LiveJoJoCoreClient(...))
-    ///
-    /// Until then the in-memory core keeps the whole shell testable.
+    /// On the macOS host (these unit tests) the engines become the
+    /// recording stand-ins, so calling this never touches Keychain,
+    /// audio, or haptics outside the app.
+    public static func openLive() throws -> CompanionContainer {
+        try makeLive(coreClient: LiveJoJoCoreClient.openDefault())
+    }
+
+    /// The injectable live seam (previews drive a fixture client through
+    /// here). With no client, the in-memory core keeps the whole shell
+    /// testable on the macOS host.
     public static func makeLive(coreClient: (any JoJoCoreClient)? = nil) -> CompanionContainer {
         let core = coreClient ?? InMemoryJoJoCoreClient()
         #if os(iOS)

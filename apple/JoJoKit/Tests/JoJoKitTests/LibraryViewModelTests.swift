@@ -140,13 +140,15 @@ private struct StubFailingClient: JoJoCoreClient {
     func deleteAbLoop(id: Int) async throws {}
     func saveProgress(videoId: Int, positionSeconds: Double, playbackRate: Double) async throws {}
     func getProgress(videoId: Int) async throws -> WatchProgress? { nil }
-    func analyzeSentence(sentence: String, context: [String]) async throws -> LlmResponse {
+    func analyzeSentence(sentence: String, context: [String], apiKey: String) async throws -> LlmResponse {
         LlmResponse(translation: "", usageContext: [], grammarNotes: [], vocabulary: [])
     }
-    func translateCueToNative(videoId: Int, cueIndex: Int) async throws -> String { "" }
+    func translateCueToNative(videoId: Int, cueIndex: Int, apiKey: String) async throws -> String { "" }
     func getSetting(key: String) async throws -> String? { nil }
     func setSetting(key: String, value: String) async throws {}
     func isFirstLaunch() async throws -> Bool { true }
     func markOnboardingShown() async throws {}
     func syncNow() async throws -> SyncRoundOutcome { .noPeers }
+    func startSyncListener() async throws {}
+    func stopSyncListener() async throws {}
 }

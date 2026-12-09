@@ -4,35 +4,33 @@
 <dict>
 	<key>CFBundleDevelopmentRegion</key>
 	<string>en</string>
+	<key>CFBundleDisplayName</key>
+	<string>JoJo Listen</string>
 	<key>CFBundleExecutable</key>
-	<string>JoJoMac</string>
+	<string>$(EXECUTABLE_NAME)</string>
 	<key>CFBundleIdentifier</key>
-	<string>com.jojo.listen.mac</string>
+	<string>$(PRODUCT_BUNDLE_IDENTIFIER)</string>
 	<key>CFBundleInfoDictionaryVersion</key>
 	<string>6.0</string>
 	<key>CFBundleName</key>
 	<string>JoJo Listen</string>
-	<key>CFBundleDisplayName</key>
-	<string>JoJo Listen</string>
 	<key>CFBundlePackageType</key>
 	<string>APPL</string>
 	<key>CFBundleShortVersionString</key>
-	<string>0.1.0</string>
+	<string>$(MARKETING_VERSION)</string>
 	<key>CFBundleVersion</key>
-	<string>1</string>
+	<string>$(CURRENT_PROJECT_VERSION)</string>
 	<key>LSMinimumSystemVersion</key>
-	<string>14.0</string>
-	<key>NSHighResolutionCapable</key>
-	<true/>
-	<!-- Covert at-work study: menubar-only app — no Dock icon, no Cmd+Tab. -->
+	<string>$(MACOSX_DEPLOYMENT_TARGET)</string>
 	<key>LSUIElement</key>
 	<true/>
-	<!-- LAN sync with the Companion (ADR-0003): mDNS `_jojo-sync._tcp`. -->
-	<key>NSLocalNetworkUsageDescription</key>
-	<string>JoJo Listen syncs your study library directly with your Companion device over the local network. No data leaves your LAN.</string>
 	<key>NSBonjourServices</key>
 	<array>
 		<string>_jojo-sync._tcp</string>
 	</array>
+	<key>NSHighResolutionCapable</key>
+	<true/>
+	<key>NSLocalNetworkUsageDescription</key>
+	<string>JoJo Listen syncs your study library directly with your Companion device over the local network. No data leaves your LAN.</string>
 </dict>
 </plist>
