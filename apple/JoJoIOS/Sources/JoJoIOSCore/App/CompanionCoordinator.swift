@@ -41,6 +41,7 @@ public final class CompanionCoordinator {
     // so they can't be built from this type's nonisolated init).
     private var _library: LibraryViewModel?
     private var _settings: SettingsViewModel?
+    private var _remote: RemoteController?
 
     nonisolated public init(container: CompanionContainer) {
         self.container = container
@@ -64,11 +65,31 @@ public final class CompanionCoordinator {
         return model
     }
 
+    /// The BLE JoJo Remote coordinator, built lazily over the container's
+    /// injectable transport (the recording stand-in on the macOS host,
+    /// `CoreBluetoothRemoteTransport` on iOS).
+    public var remote: RemoteController {
+        if let cached = _remote { return cached }
+        let controller = RemoteController(
+            container: container,
+            transport: container.remoteTransport
+        )
+        _remote = controller
+        return controller
+    }
+
     // MARK: - Navigation (library → player → back)
 
     /// Loads the library ledger (first appearance + post-sync refresh).
     public func reloadLibrary() async {
         await library.loadClips()
+    }
+
+    /// One-time scene bootstrap for the JoJo Remote: loads the persisted
+    /// auto-connect preference and starts scanning when the user enabled
+    /// it (the root view's `.task` calls this once).
+    public func bootstrapRemote() async {
+        await remote.bootstrap()
     }
 
     /// Opens a Clip: pushes the player screen, builds its session, wires
@@ -79,6 +100,9 @@ public final class CompanionCoordinator {
         path = [.player(clipID: clip.id)]
         await session.start(clip: clip)
         session.applySurface(playerSurface)
+        // The JoJo Remote now mirrors this cockpit (STATE snapshots +
+        // pocket feedback) until the player is dismissed.
+        remote.attach(session: session)
     }
 
     /// The player's back button: pop to the library and tear down.
@@ -110,6 +134,7 @@ public final class CompanionCoordinator {
         if !onPlayerScreen, playerSession != nil {
             playerSession?.stop()
             playerSession = nil
+            remote.detach()
         }
     }
 

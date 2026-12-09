@@ -2,9 +2,9 @@ import Foundation
 import JoJoKit
 
 /// The Companion's dependency bundle: the core seam, the OS secret store,
-/// and the three protocol-backed iOS integrations (audio session, Now
-/// Playing, haptics). A `Sendable` value the app entry builds once and
-/// hands down through the coordinator.
+/// and the protocol-backed iOS integrations (audio session, Now Playing,
+/// haptics, the BLE JoJo Remote transport). A `Sendable` value the app
+/// entry builds once and hands down through the coordinator.
 public struct CompanionContainer: Sendable {
 
     /// The Rust-core seam. `InMemoryJoJoCoreClient` drives previews and
@@ -21,19 +21,25 @@ public struct CompanionContainer: Sendable {
     /// Pocket haptics — a light pulse per line, a double pulse for
     /// Needs-work.
     public let haptics: any CompanionHapticsProviding
+    /// The BLE JoJo Remote transport. `CoreBluetoothRemoteTransport` on
+    /// iOS; `RecordingBleRemoteTransport` on the macOS host so the whole
+    /// coordinator stays testable.
+    public let remoteTransport: any BleRemoteTransport
 
     public init(
         core: any JoJoCoreClient,
         secrets: any SecretStore,
         audioSession: any AudioSessionControlling,
         nowPlaying: any NowPlayingPublishing & RemoteCommandRegistering,
-        haptics: any CompanionHapticsProviding
+        haptics: any CompanionHapticsProviding,
+        remoteTransport: any BleRemoteTransport = RecordingBleRemoteTransport()
     ) {
         self.core = core
         self.secrets = secrets
         self.audioSession = audioSession
         self.nowPlaying = nowPlaying
         self.haptics = haptics
+        self.remoteTransport = remoteTransport
     }
 
     /// The production bundle: the **live Rust core** over the sandbox's
@@ -59,18 +65,20 @@ public struct CompanionContainer: Sendable {
             secrets: KeychainStore(),
             audioSession: IOSAudioSessionManager(),
             nowPlaying: IOSNowPlayingController(),
-            haptics: IOSHapticsEngine()
+            haptics: IOSHapticsEngine(),
+            remoteTransport: CoreBluetoothRemoteTransport()
         )
         #else
         // macOS host: previews and unit tests run against recording
         // stand-ins and an in-memory secret store — never the real
-        // Keychain.
+        // Keychain or radio.
         return CompanionContainer(
             core: core,
             secrets: InMemorySecretStore(),
             audioSession: StubAudioSessionController(),
             nowPlaying: RecordingNowPlayingController(),
-            haptics: RecordingHapticsEngine()
+            haptics: RecordingHapticsEngine(),
+            remoteTransport: RecordingBleRemoteTransport()
         )
         #endif
     }

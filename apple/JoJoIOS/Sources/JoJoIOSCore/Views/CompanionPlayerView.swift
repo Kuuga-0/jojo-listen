@@ -60,6 +60,7 @@ public struct CompanionPlayerView: View {
                 .foregroundStyle(JoJoPalette.ink.color)
                 .lineLimit(1)
             Spacer(minLength: JoJoSpacing.s2)
+            remoteStatusPill
             surfaceToggle
             Button {
                 isNeedsWorkListPresented = true
@@ -88,6 +89,34 @@ public struct CompanionPlayerView: View {
                 }
                 .buttonStyle(PillButtonStyle(isActive: coordinator.playerSurface == surface))
             }
+        }
+    }
+
+    /// The JoJo Remote's quiet presence tell: an Iris dot plus battery
+    /// percent, ONLY while the BLE link is live — nothing at all while
+    /// it isn't (DESIGN.md — quiet by default, Iris for the live moment).
+    @ViewBuilder
+    private var remoteStatusPill: some View {
+        let remote = coordinator.remote
+        if remote.isConnected {
+            HStack(spacing: JoJoSpacing.s1) {
+                Circle()
+                    .fill(JoJoPalette.iris.color)
+                    .frame(width: 6, height: 6)
+                    .accessibilityHidden(true)
+                if let battery = remote.batteryPercent {
+                    // Mono-for-Numbers Rule.
+                    JoJoTypeStyle.caption.apply(to: Text("\(battery)%"))
+                        .monospacedDigit()
+                        .foregroundStyle(JoJoPalette.inkMuted.color)
+                }
+            }
+            .padding(.horizontal, JoJoSpacing.s2)
+            .padding(.vertical, JoJoSpacing.s1)
+            .overlay(
+                Capsule().stroke(JoJoPalette.hairline.color, lineWidth: 1)
+            )
+            .accessibilityLabel(Text("JoJo Remote connected"))
         }
     }
 

@@ -29,14 +29,16 @@ enum Fixtures {
         secrets: InMemorySecretStore = InMemorySecretStore(),
         audioSession: StubAudioSessionController = StubAudioSessionController(),
         nowPlaying: RecordingNowPlayingController = RecordingNowPlayingController(),
-        haptics: RecordingHapticsEngine = RecordingHapticsEngine()
+        haptics: RecordingHapticsEngine = RecordingHapticsEngine(),
+        remoteTransport: RecordingBleRemoteTransport = RecordingBleRemoteTransport()
     ) -> CompanionContainer {
         CompanionContainer(
             core: core,
             secrets: secrets,
             audioSession: audioSession,
             nowPlaying: nowPlaying,
-            haptics: haptics
+            haptics: haptics,
+            remoteTransport: remoteTransport
         )
     }
 

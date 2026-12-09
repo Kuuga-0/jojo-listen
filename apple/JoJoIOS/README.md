@@ -9,9 +9,10 @@ AVFoundation + MediaPlayer + UIKit haptics importing the shared
 The Companion is the same study running on a phone — the desktop's small
 library **Mirrored** wholesale over the same WiFi (Sync now), 100LS state
 reconciled by field-level **Merge**, playback that survives the pocket
-(background audio session + lock-screen / headset media controls), and
-**pocket haptics** that mark line changes and Needs-work lines by feel
-(`CONTEXT.md` "Remote").
+(background audio session + lock-screen / headset media controls),
+**pocket haptics** that mark line changes and Needs-work lines by feel,
+and the **JoJo Remote** — hands-free BLE control from the M5Stack DinMeter
+while the phone rides in the pocket (`CONTEXT.md` "Remote").
 
 ## Layout
 
@@ -21,9 +22,10 @@ reconciled by field-level **Merge**, playback that survives the pocket
 | `Sources/JoJoIOSCore/AudioSession/` | `AudioSessionControlling` protocol + `IOSAudioSessionManager` (`AVAudioSession` `.playback`/`.spokenAudio` + Bluetooth options; headphone disconnect pauses cleanly, call interruptions pause and `.shouldResume` resumes) + the pure `InterruptionPolicy` |
 | `Sources/JoJoIOSCore/NowPlaying/` | `NowPlayingPublishing` + `RemoteCommandRegistering` protocols + `IOSNowPlayingController` (`MPNowPlayingInfoCenter` + `MPRemoteCommandCenter`) + the pure `NowPlayingMetadataBuilder` ("Step 5 · 12/100", rate 0 when paused) and `RemoteCommandRouter` (play / pause / toggle / next cue / prev cue / seek) |
 | `Sources/JoJoIOSCore/Haptics/` | `CompanionHapticsProviding` protocol + `IOSHapticsEngine` (`UIImpactFeedbackGenerator`: light pulse per line, medium + 90 ms + heavy double pulse for Needs-work) + the pure `HapticCuePolicy` |
-| `Sources/JoJoIOSCore/Views/` | `CompanionRootView` (NavigationStack: library → player + toasts + Settings sheet), `CompanionLibraryView` (the synced ledger + Sync now), `CompanionPlayerView` (subtitle stage, scrub + transport, the full 100LS cockpit, Video/Audio toggle), `CompanionSettingsSheet` (JoJoKit `SettingsView` + the haptics toggle) |
-| `Sources/JoJoIOSApp/` | `JoJoIOSApp.swift` (`@main`, iOS-only) + `Resources/Info.plist` (`UIBackgroundModes = ["audio"]`, `NSBonjourServices = ["_jojo-sync._tcp"]`, dark appearance, bundle id `com.jojo.listen.ios`) |
-| `Tests/JoJoIOSTests/` | Swift Testing suite (44 tests): Now Playing metadata + routing, haptics policy + session wiring, audio session routes + interruptions, coordinator flow / sync toasts / surface switching |
+| `Sources/JoJoIOSCore/Remote/` | The JoJo Remote (M5Stack DinMeter) over BLE: `RemoteProtocol` (the frozen little-endian GATT contract v1 — CMD / STATE / FEEDBACK packets, `SeqDeduplicator`), `BleRemoteTransport` (+ `CoreBluetoothRemoteTransport`, the real `CBCentralManager` central; `RecordingBleRemoteTransport` on the host), `RemoteController` (seq-deduped command routing onto the cockpit, coalesced STATE pushes, pocket feedback in lockstep with cue crossings / drill wraps / earned passes) |
+| `Sources/JoJoIOSCore/Views/` | `CompanionRootView` (NavigationStack: library → player + toasts + Settings sheet + the remote bootstrap task), `CompanionLibraryView` (the synced ledger + Sync now), `CompanionPlayerView` (subtitle stage, scrub + transport, the full 100LS cockpit, Video/Audio toggle, the quiet JoJo Remote status pill), `CompanionSettingsSheet` (JoJoKit `SettingsView` + the haptics toggle + the Remote section: status, battery, Connect / Disconnect, auto-connect) |
+| `Sources/JoJoIOSApp/` | `JoJoIOSApp.swift` (`@main`, iOS-only) + `Resources/Info.plist` (`UIBackgroundModes = ["audio", "bluetooth-central"]`, `NSBluetoothAlwaysUsageDescription`, `NSBonjourServices = ["_jojo-sync._tcp"]`, dark appearance, bundle id `com.jojo.listen.ios`) |
+| `Tests/JoJoIOSTests/` | Swift Testing suite (82 tests): Now Playing metadata + routing, haptics policy + session wiring, audio session routes + interruptions, coordinator flow / sync toasts / surface switching, the byte-for-byte BLE protocol + every remote opcode routed through the real cockpit |
 | `scripts/typecheck-ios.sh` | The mandatory iOS 17 Simulator SDK typecheck (see below) |
 
 ## The core seam
@@ -53,7 +55,7 @@ Xcode 27.1):
 ```sh
 cd apple/JoJoIOS
 PLUGINS="-Xswiftc -plugin-path -Xswiftc /Applications/Xcode.app/Contents/Developer/Platforms/MacOSX.platform/Developer/usr/lib/swift/host/plugins -Xswiftc -plugin-path -Xswiftc /Library/Developer/CommandLineTools/usr/lib/swift/host/plugins/testing"
-swift test $PLUGINS   # 44 tests in 4 suites
+swift test $PLUGINS   # 82 tests in 5 suites
 ```
 
 ## iOS 17 Simulator SDK typecheck (mandatory)
@@ -70,8 +72,8 @@ Four phases (one `swiftc` invocation can't resolve cross-module imports
 inline): emit `JoJoCoreBindings` as an iOS `.swiftmodule` (the `JoJoCoreFFI`
 C module made visible through the xcframework's module map), emit
 `JoJoKit` against it, emit `JoJoIOSCore` against both (a full semantic
-check of every core file), then typecheck `JoJoIOSApp` against all three.
-Zero errors, zero warnings.
+check of every core file, CoreBluetooth included), then typecheck
+`JoJoIOSApp` against all three. Zero errors, zero warnings.
 
 ## Shipping to a device
 

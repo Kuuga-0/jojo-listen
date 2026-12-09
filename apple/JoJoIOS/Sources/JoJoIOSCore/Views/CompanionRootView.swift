@@ -36,6 +36,11 @@ public struct CompanionRootView: View {
                 coordinator.dismissToast(id: id)
             }
         }
+        .task {
+            // One-time scene bootstrap: the persisted JoJo Remote
+            // auto-connect preference (scan immediately when enabled).
+            await coordinator.bootstrapRemote()
+        }
         .sheet(
             isPresented: Binding(
                 get: { coordinator.isSettingsPresented },
