@@ -34,3 +34,12 @@ src-tauri/gen/schemas
 
 # Keep .sisyphus for project tracking
 !.sisyphus/
+# Rust workspace (ADR-0004)
+target/
+
+# Generated native artifacts (produced by scripts/build-apple-xcframework.sh
+# and scripts/build-android-libs.sh — regenerate, don't commit)
+apple/JoJoKit/Frameworks/JoJoCoreFFI.xcframework
+apple/JoJoKit/Sources/JoJoCoreBindings/JoJoCore.swift
+android/app/src/main/jniLibs/*/*.so
+android/app/src/main/java/dev/
