@@ -1,8 +1,9 @@
 # JoJo Listen
 
-A Tauri 2 menubar/tray desktop utility for **learning a language by listening**,
-built around two pillars: the **100LS** study method and **covert at-work
-study** (running discreetly as an always-on-top overlay while doing other work).
+A native menubar/tray desktop utility (a shared Rust core + native shells on
+macOS / iOS / Android) for **learning a language by listening**, built around
+two pillars: the **100LS** study method and **covert at-work study** (running
+discreetly as an always-on-top overlay while doing other work).
 
 ## Language
 

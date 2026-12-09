@@ -10,20 +10,24 @@ Keychain.
 
 | Directory | Contents |
 |---|---|
-| `Sources/JoJoKit/Domain/` | Domain models, `JoJoCoreClient` protocol, `InMemoryJoJoCoreClient`, `PassTracker` (ADR-0001), `AbLoopController` (manual A–B + Step-4 Drill mode), SRT parser, word segmenter |
+| `Sources/JoJoKit/Domain/` | Domain models, `JoJoCoreClient` protocol, `LiveJoJoCoreClient` (the production client over the real Rust core via UniFFI), `InMemoryJoJoCoreClient` (previews/tests), `PassTracker` (ADR-0001), `AbLoopController` (manual A–B + Step-4 Drill mode), SRT parser, word segmenter |
 | `Sources/JoJoKit/DesignSystem/` | Night-Glass tokens (`DESIGN.md`) and primitives: `NightGlassSurface`, `HairlineButtonStyle`, `PillButtonStyle`, `IconActionButton`, `FlowLayout`, reduced-motion helpers |
 | `Sources/JoJoKit/Security/` | `SecretStore` protocol, `KeychainStore` (Security.framework), `InMemorySecretStore` — API keys live **only** in the OS Keychain |
 | `Sources/JoJoKit/Playback/` | `PlaybackController` — `AVPlayer` wrapper: rate ladder 0.5×–2×, cue stepping, audio-only ghost flag, A–B/Drill loop enforcement on 50 ms ticks, Step-5 Pass tracking, `onCueChanged` line-cross callback |
 | `Sources/JoJoKit/ViewModels/` | `@MainActor @Observable` `LibraryViewModel`, `PlayerViewModel`, `SettingsViewModel` |
 | `Sources/JoJoKit/Views/` | Cross-platform SwiftUI: `SubtitleOverlayView`, `AnalysisCardView`, `LearningControlsView`, `SettingsView`, `OnboardingBannerView`, `ToastOverlayView` |
-| `Tests/JoJoKitTests/` | Swift Testing suite (77 tests): ADR-0001 Pass rules, A–B/Drill state machine, ViewModels, design tokens, segmentation/SRT, core contract |
+| `Tests/JoJoKitTests/` | Swift Testing suite (91 tests): ADR-0001 Pass rules, A–B/Drill state machine, ViewModels, design tokens, segmentation/SRT, core contract, plus `LiveJoJoCoreClientTests` — real end-to-end Swift → UniFFI → Rust → SQLite tests |
 
 ## The core seam
 
-`JoJoCoreClient` mirrors the Rust core's command surface. The in-memory
-implementation is complete and drives previews/tests today; once T1 lands
-the UniFFI bindings, a `LiveJoJoCoreClient` wraps them without touching a
-single view or view model.
+`JoJoCoreClient` mirrors the Rust core's command surface. `LiveJoJoCoreClient`
+is the production implementation: it wraps the UniFFI-generated `JoJoCore`
+object from the `JoJoCoreFFI.xcframework` (built by
+`scripts/build-apple-xcframework.sh` — run that first), hops every blocking
+SQLite/LLM/network call off the main actor, passes API keys per call from
+the Keychain, and exposes the LAN sync listener lifecycle.
+`InMemoryJoJoCoreClient` stays the complete stand-in for previews and
+unit tests.
 
 ## Building on this machine
 
@@ -43,14 +47,12 @@ After `sudo xcodebuild -license` + `sudo xcode-select -s
 /Applications/Xcode.app/Contents/Developer`, plain `swift build && swift
 test` works with no flags.
 
-iOS compatibility is verified by typechecking against Xcode's
-iPhoneSimulator SDK (no license gate):
+iOS compatibility is verified by typechecking every source file —
+`JoJoCoreBindings` included — against Xcode's iPhoneSimulator SDK (no
+license gate):
 
 ```sh
-swiftc -typecheck \
-  -sdk /Applications/Xcode.app/Contents/Developer/Platforms/iPhoneSimulator.platform/Developer/SDKs/iPhoneSimulator.sdk \
-  -target arm64-apple-ios17.0-simulator \
-  $(find Sources/JoJoKit -name "*.swift")
+../JoJoIOS/scripts/typecheck-ios.sh
 ```
 
 The package imports only SwiftUI, Foundation, AVFoundation, Security, and

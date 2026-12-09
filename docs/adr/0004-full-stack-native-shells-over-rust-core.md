@@ -22,9 +22,7 @@ repo layout, and retires the Tauri app (T5 removes `src/` + `src-tauri/`).
 ## Monorepo layout
 
     Cargo.toml                  # workspace: core/jojo-core + core/jojo-uniffi
-                                # (exclude = ["src-tauri"] — the legacy app stays
-                                #  buildable while shells are ported; removed in T5)
-    core/jojo-core/             # the shared domain engine (zero Tauri, zero UI)
+    core/jojo-core/             # the shared domain engine (zero UI)
       migrations/               # 001–004, byte-identical to the Tauri app's
       src/db/                   # SQLite: CRUD, clip_state merge metadata
       src/sync/                 # merge, mirror, two-phase sync, mDNS discovery
@@ -34,10 +32,11 @@ repo layout, and retires the Tauri app (T5 removes `src/` + `src-tauri/`).
       src/engine.rs             # JoJoEngine facade (thread-safe)
     core/jojo-uniffi/           # UniFFI bridge: JoJoCore object + records/enums
       src/bin/uniffi-bindgen.rs # cargo-run bindgen binary (no global CLI needed)
-    apple/                      # T2/T3: JoJoKit (shared Swift package),
-                                # JoJoMac (macOS), JoJoIOS (iOS), project.yml
-    android/                    # T4: Jetpack Compose + Media3 shell
+    apple/                      # JoJoKit (shared Swift package), JoJoMac
+                                # (macOS), JoJoIOS (iOS), project.yml (XcodeGen)
+    android/                    # Jetpack Compose + Media3 shell
     scripts/                    # build-apple-xcframework.sh, build-android-libs.sh
+    .github/workflows/ci.yml    # rust-core + apple-shells + android-shell jobs
 
 ## Ownership boundary
 
@@ -101,11 +100,12 @@ exports one object plus plain data:
 
 The SQLite schema (migrations 001–004) and the LAN sync wire protocol
 (ADR-0003: mDNS `_jojo-sync._tcp`, the two-phase States→Clips exchange, the
-content-hash Clip identity) are preserved **exactly**, so the Tauri desktop,
-the native macOS shell, and any Companion interoperate on the same databases
-and the same LAN. The LLM cache keys keep the frontend's DJB2 hash (UTF-16
-code units, JS signed-hex formatting) and `native:<text>` scheme so existing
-cached rows stay valid.
+content-hash Clip identity) are preserved **exactly** from the Tauri app, so
+the native macOS shell and the Companions interoperate on the same databases
+and the same LAN — and a database created by the old desktop keeps working.
+The LLM cache keys keep the frontend's DJB2 hash (UTF-16 code units, JS
+signed-hex formatting) and `native:<text>` scheme so existing cached rows
+stay valid.
 
 _Considered options:_ keep Tauri + ship Tauri mobile (rejected: WebView is the
 poor fit the move exists to fix, and the tray/overlay/lock-screen surfaces
@@ -117,16 +117,24 @@ from AppKit/Compose parity for a polished consumer app).
 
 _Consequences:_ three shells must be written and kept in step (the shared
 core is what keeps that cost flat); playback lives per-platform (AVPlayer /
-Media3) which is the correct seam anyway; the Tauri app remains in-tree,
-excluded from the workspace, until T5 deletes it; `uniffi-bindgen` ships as a
-crate binary so nobody installs a global CLI; builds need the Android NDK for
-`.so` targets and Xcode for the `.xcframework`, scripted once in `scripts/`.
+Media3) which is the correct seam anyway; the Tauri app was removed from the
+tree in T5 (no WebView, no Node anywhere in the repo); `uniffi-bindgen`
+ships as a crate binary so nobody installs a global CLI; builds need the
+Android NDK for `.so` targets and Xcode for the `.xcframework`, scripted
+once in `scripts/`.
 
-_Status (this ADR, T1):_ `core/jojo-core` ports the full non-UI logic with its
-tests (276 passing: db, merge/mirror/sync, subtitles, segmenter, study rules,
-LLM cache keys — desktop-compatible), `core/jojo-uniffi` generates clean Swift
-(`JoJoCore` module) and Kotlin (`dev.jojo.listen.core`) bindings, and
-cross-compiles for `aarch64-apple-darwin`, `aarch64-apple-ios`,
-`aarch64-apple-ios-sim`, `aarch64-linux-android`, and
-`x86_64-linux-android`. The native shells themselves are T2 (macOS), T3
-(iOS + JoJoKit), and T4 (Android).
+_Status (complete — T1 through T5):_ the migration is finished. `core/jojo-core`
+ports the full non-UI logic with its tests (277 passing: db, merge/mirror/sync,
+subtitles, segmenter, study rules, LLM cache keys — desktop-compatible) and
+`core/jojo-uniffi` generates clean Swift (`JoJoCoreBindings` over the
+`JoJoCoreFFI` binary target) and Kotlin (`dev.jojo.listen.core`) bindings,
+cross-compiling for `aarch64-apple-darwin`, `aarch64-apple-ios`,
+`aarch64-apple-ios-sim`, `aarch64-linux-android`, and `x86_64-linux-android`.
+All three shells ship and run on the **real** core: JoJoMac (macOS, 61 tests)
+opens `LiveJoJoCoreClient.openDefault()` and anchors the LAN sync listener;
+JoJoIOS (44 tests + the iOS Simulator SDK typecheck) and the Android shell
+(gradle unit tests) run the same client over their own adapters. JoJoKit's
+91-test suite includes 14 end-to-end Swift → UniFFI → Rust → SQLite tests of
+the live client. `apple/project.yml` (XcodeGen) defines both app targets, and
+CI (`.github/workflows/ci.yml`) exercises the Rust core, the Apple shells, and
+the Android shell on every push. The Tauri/React/WebView/Node tree is deleted.

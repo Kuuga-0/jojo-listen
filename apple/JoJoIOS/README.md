@@ -17,7 +17,7 @@ reconciled by field-level **Merge**, playback that survives the pocket
 
 | Directory | Contents |
 |---|---|
-| `Sources/JoJoIOSCore/App/` | `CompanionContainer` (DI bundle + `makeLive(coreClient:)` factory), `CompanionCoordinator` (the two-screen flow, sync toasts, Audio/Video stage), `CompanionPlayerSession` (the player engine: playback + Now Playing + haptics + audio session wiring) |
+| `Sources/JoJoIOSCore/App/` | `CompanionContainer` (DI bundle + `openLive()` / `makeLive(coreClient:)` factories), `CompanionCoordinator` (the two-screen flow, sync toasts, Audio/Video stage), `CompanionPlayerSession` (the player engine: playback + Now Playing + haptics + audio session wiring) |
 | `Sources/JoJoIOSCore/AudioSession/` | `AudioSessionControlling` protocol + `IOSAudioSessionManager` (`AVAudioSession` `.playback`/`.spokenAudio` + Bluetooth options; headphone disconnect pauses cleanly, call interruptions pause and `.shouldResume` resumes) + the pure `InterruptionPolicy` |
 | `Sources/JoJoIOSCore/NowPlaying/` | `NowPlayingPublishing` + `RemoteCommandRegistering` protocols + `IOSNowPlayingController` (`MPNowPlayingInfoCenter` + `MPRemoteCommandCenter`) + the pure `NowPlayingMetadataBuilder` ("Step 5 · 12/100", rate 0 when paused) and `RemoteCommandRouter` (play / pause / toggle / next cue / prev cue / seek) |
 | `Sources/JoJoIOSCore/Haptics/` | `CompanionHapticsProviding` protocol + `IOSHapticsEngine` (`UIImpactFeedbackGenerator`: light pulse per line, medium + 90 ms + heavy double pulse for Needs-work) + the pure `HapticCuePolicy` |
@@ -28,15 +28,14 @@ reconciled by field-level **Merge**, playback that survives the pocket
 
 ## The core seam
 
-`CompanionContainer.makeLive(coreClient:)` wires the production bundle —
-`KeychainStore` for API keys (never SQLite, never a file), the real
-`AVAudioSession`, `MPNowPlayingInfoCenter`, and Taptic engines — over any
-`any JoJoCoreClient`. Until T5 the in-memory core drives everything;
-plugging in the live UniFFI bindings is one line:
-
-```swift
-CompanionContainer.makeLive(coreClient: LiveJoJoCoreClient(...))
-```
+`CompanionContainer.openLive()` wires the production bundle — the **live
+Rust core** (`LiveJoJoCoreClient.openDefault()`, SQLite in the sandbox's
+Application Support directory), `KeychainStore` for API keys (never
+SQLite, never a file), the real `AVAudioSession`, `MPNowPlayingInfoCenter`,
+and Taptic engines — over `any JoJoCoreClient`. The `@main` entry ties the
+LAN sync listener to the scene phase (active → listening, background →
+stopped); previews and the macOS-host unit tests keep
+`InMemoryJoJoCoreClient` through `makeLive(coreClient: nil)`.
 
 Every OS integration sits behind a protocol (`AudioSessionControlling`,
 `NowPlayingPublishing` / `RemoteCommandRegistering`,
@@ -67,16 +66,23 @@ typechecking every source file against the real iPhoneSimulator SDK:
 ./scripts/typecheck-ios.sh
 ```
 
-Three phases (one `swiftc` invocation can't resolve cross-module imports
-inline): emit `JoJoKit` as an iOS `.swiftmodule`, emit `JoJoIOSCore`
-against it (a full semantic check of every core file), then typecheck
-`JoJoIOSApp` against both. Zero errors, zero warnings.
+Four phases (one `swiftc` invocation can't resolve cross-module imports
+inline): emit `JoJoCoreBindings` as an iOS `.swiftmodule` (the `JoJoCoreFFI`
+C module made visible through the xcframework's module map), emit
+`JoJoKit` against it, emit `JoJoIOSCore` against both (a full semantic
+check of every core file), then typecheck `JoJoIOSApp` against all three.
+Zero errors, zero warnings.
 
 ## Shipping to a device
 
-This package carries no Xcode project yet (T5 / the integration task
-assembles `apple/project.yml`): create an app target that links the
-`JoJoIOSCore` library, uses `Sources/JoJoIOSApp/Resources/Info.plist` as
-its `INFOPLIST_FILE`, and points `CFBundleExecutable` at a binary whose
-`@main` is `JoJoIOSApp` (or generate the target from this package with
-`swift package generate-xcodeproj` / XcodeGen).
+The Xcode project is generated from the declarative spec — never
+hand-built:
+
+```sh
+xcodegen generate --spec apple/project.yml   # from the repo root
+```
+
+That writes `apple/JoJo.xcodeproj` with the `JoJoIOS` app target (iOS
+17.0, `INFOPLIST_FILE` = `Sources/JoJoIOSApp/Resources/Info.plist`,
+generated from the spec): open it, select a device, and Run. The
+`JoJoMac` target lives in the same project.

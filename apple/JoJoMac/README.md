@@ -34,13 +34,12 @@ replaces the legacy Tauri desktop shell.
   pauses + mutes and restores the exact prior Surface/frame/mute state;
   ghost mode keeps the audio playing with zero visible window.
 - **The core seam.** Everything flows through `MacAppContainer`:
-  `any JoJoCoreClient` + `any SecretStore`. Today the default container
-  runs JoJoKit's in-memory client; when T1's UniFFI bindings land, T5
-  snaps the live client in with one line:
-
-  ```swift
-  let container = MacAppContainer.makeLive(coreClient: LiveJoJoCoreClient(...))
-  ```
+  `any JoJoCoreClient` + `any SecretStore`. The default container runs the
+  **live Rust core** — `LiveJoJoCoreClient.openDefault()`, SQLite at
+  `~/Library/Application Support/JoJoListen/jojo-listen.db` with media
+  under `…/JoJoListen/media` — and the delegate starts the LAN sync
+  listener at launch, stopping it on terminate. Previews and unit tests
+  use `makeInMemory()`.
 
   API keys live **only** in the OS Keychain (`KeychainStore`) and are
   passed into LLM calls per request — never in SQLite, never in a file.

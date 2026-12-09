@@ -35,10 +35,11 @@ guardrail has been revised accordingly; the per-Clip state schema needs merge me
 timestamps for single-value fields, increment deltas for counters, membership for
 sets) so Merge is deterministic regardless of sync order.
 
-_Status (desktop side complete):_ the desktop now carries the full sync engine,
-test-first: field-level Merge (`merge.rs`), relational merge-metadata persistence
-with read-model re-materialization for every field (`db/clip_state.rs`, migration
-003), cross-device Clip identity by video **content hash** (`mirror.rs`, migration
+_Status (complete on every platform):_ the sync engine is finished and the
+Companions ship with it. The core carries, test-first: field-level Merge
+(`merge.rs`), relational merge-metadata persistence with read-model
+re-materialization for every field (`db/clip_state.rs`, migration 003),
+cross-device Clip identity by video **content hash** (`mirror.rs`, migration
 004), and a two-phase session behind a `Transport` seam (`sync.rs`): phase 1
 field-merges shared Clips, phase 2 **Mirrors** whole Clips the peer lacks — a
 small manifest (name + size + subtitles + state) over the control channel, then
@@ -46,7 +47,11 @@ the video **streamed** chunk-by-chunk straight disk-to-wire-to-disk, never
 buffered whole. The Mirror is half-duplex and role-ordered (initiator pushes
 first, responder receives first) so two devices never stream at once into a
 buffer deadlock. The mDNS discovery + LAN TCP adapter (`discovery.rs`) drives it.
+Both Companions now run the whole thing through the shared Rust core
+(ADR-0004): the iOS shell (SwiftUI, `LiveJoJoCoreClient`) and the Android
+shell (Jetpack Compose + Media3, `UniFfiJoJoCoreClient`) each expose Sync now
+in their ledger UI and tie the background listener to their foreground
+lifecycle, while the macOS desktop anchors the listener for the whole session.
 Validated by integration tests run on one host over the real mDNS multicast group
 + LAN TCP: two nodes discover each other and converge, and a Clip present on only
-one node is Mirrored — file and all — onto the other. What remains: the **phone
-Companion client** itself (no Tauri mobile scaffold yet).
+one node is Mirrored — file and all — onto the other.

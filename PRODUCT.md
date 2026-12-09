@@ -17,16 +17,16 @@ silently over another app.
 
 ## Product Purpose
 
-jojo-listen is a Tauri 2 menubar/tray desktop utility for learning by listening.
-A single window takes three runtime shapes — **popover** (library, import,
+jojo-listen is a native menubar/tray desktop utility for learning by listening — a shared Rust core driving native shells on macOS (AppKit/SwiftUI), iOS (SwiftUI), and Android (Jetpack Compose). A single window takes three runtime shapes — **popover** (library, import,
 settings, mode switching), **mini** (compact floating player), and
 **subtitle-bar** (sub-only overlay, optional click-through) — backed by subtitle
 parsing/segmentation, LLM-driven analysis, A–B looping, and playback-rate
-control. All window control lives on an OS-level tray icon plus global keyboard
-shortcuts, so the app is operable hands-on-keyboard without ever surfacing
-chrome. Success looks like a learner reaching for it daily and forgetting it's
-running until they need a control — the tool keeps up with the listening instead
-of demanding attention.
+control over the platform players (`AVPlayer` / Media3 ExoPlayer). All window
+control lives on an OS-level tray icon plus global keyboard shortcuts, so the
+app is operable hands-on-keyboard without ever surfacing chrome. Success looks
+like a learner reaching for it daily and forgetting it's running until they
+need a control — the tool keeps up with the listening instead of demanding
+attention.
 
 ## Brand Personality
 
