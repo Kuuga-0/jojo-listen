@@ -27,10 +27,15 @@
 //! - [`engine`] — [`engine::JoJoEngine`], the thread-safe facade every shell
 //!   drives; also the surface `jojo-uniffi` exports.
 
+//! - [`remote`] — the ADR-0005 JoJo Remote BLE GATT protocol v1: the frozen
+//!   UUID table and the canonical CMD / STATE / FEEDBACK byte codecs
+//!   (strict decode, defensive encode) the M5Stack DinMeter firmware and
+//!   every phone shell assert byte equality against.
 pub mod db;
 pub mod engine;
 pub mod error;
 pub mod llm;
+pub mod remote;
 pub mod study;
 pub mod subtitle;
 pub mod sync;

@@ -7,13 +7,21 @@
 //! `jojo-core`. Types mirror the core's 1:1 (with `From` conversions), the
 //! error is a UniFFI-friendly copy of [`jojo_core::CoreError`], and the
 //! playback state machines are wrapped in `…Handle` objects the shells tick
-//! from their player callbacks.
+//! from their player callbacks. The ADR-0005 Remote GATT codec is exported
+//! as plain records/enums plus encode/decode free functions so the shells'
+//! BLE stacks speak the exact same bytes as the DinMeter firmware.
 
 use std::sync::Mutex;
 
 use jojo_core::db::models as core_models;
 use jojo_core::engine::{ClipSummary as CoreClipSummary, JoJoEngine};
 use jojo_core::llm as core_llm;
+use jojo_core::remote::{
+    self as core_remote, RemoteCommand as CoreRemoteCommand,
+    RemoteCommandPacket as CoreRemoteCommandPacket, RemoteFeedback as CoreRemoteFeedback,
+    RemoteFeedbackKind as CoreRemoteFeedbackKind, RemoteProtocolError,
+    RemoteState as CoreRemoteState,
+};
 use jojo_core::study::{self as core_study, AbLoopError, AbLoopState as CoreAbLoopState, DrillMode as CoreDrillMode, LoopAction as CoreLoopAction, PassTracker as CorePassTracker};
 use jojo_core::subtitle::{self as core_subtitle, SubtitleCue as CoreSubtitleCue};
 use jojo_core::sync::SyncRoundOutcome as CoreSyncRoundOutcome;
@@ -1143,6 +1151,262 @@ impl DrillModeHandle {
 }
 
 // =====================================================================
+// Remote — the ADR-0005 BLE GATT protocol records/enums
+// =====================================================================
+
+/// The complete JoJo Remote GATT identity: everything a shell's BLE stack
+/// needs to discover and drive the hardware Remote (the M5Stack DinMeter
+/// first) — the advertised name, the service, its three characteristics,
+/// the standard Battery Service, and the protocol version they all speak.
+/// Frozen by ADR-0005; never hand-edited.
+#[derive(Debug, Clone, PartialEq, Eq, uniffi::Record)]
+pub struct RemoteGattUuids {
+    /// The wire protocol version every packet carries (`0x01`).
+    pub protocol_version: u8,
+    /// The advertised GAP device name (`"JoJo Remote"`).
+    pub device_name: String,
+    /// The primary JoJo Remote service UUID.
+    pub service_uuid: String,
+    /// CMD characteristic (Remote → Phone, Notify).
+    pub cmd_char_uuid: String,
+    /// STATE characteristic (Phone → Remote, Write).
+    pub state_char_uuid: String,
+    /// FEEDBACK characteristic (Phone → Remote, WriteWithoutResponse).
+    pub feedback_char_uuid: String,
+    /// The standard BLE Battery Service UUID.
+    pub battery_service_uuid: String,
+    /// The standard Battery Level characteristic UUID (u8 0..=100).
+    pub battery_level_char_uuid: String,
+}
+
+/// One user intent from the Remote, decoded from a CMD packet (or built by
+/// a shell to send as one). Arg-carrying variants hold canonical values:
+/// cue steps clamp to ≥ 1, ladder directions collapse to ±1.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, uniffi::Enum)]
+pub enum RemoteCommand {
+    /// Play ↔ pause.
+    TogglePlayPause,
+    /// Jump `steps` cues forward.
+    NextCue { steps: i8 },
+    /// Jump `steps` cues back.
+    PrevCue { steps: i8 },
+    /// Enter/leave Drill mode.
+    ToggleDrill,
+    /// Flag/unflag the current cue as Needs-work.
+    ToggleNeedsWork,
+    /// One step on the rate ladder: `+1` faster, `−1` slower.
+    CycleSpeed { direction: i8 },
+    /// Advance the subtitle mode ring (Off → Native → Target → Dual).
+    CycleSubtitleMode,
+    /// Advance the A–B loop ring (place A, place B, clear).
+    AdvanceAbLoop,
+    /// Manual Pass correction: `+1` / `−1`.
+    AdjustPass { delta: i8 },
+    /// Re-send the full STATE packet (sent on connect/reconnect).
+    RequestStateSync,
+}
+
+impl From<CoreRemoteCommand> for RemoteCommand {
+    fn from(cmd: CoreRemoteCommand) -> Self {
+        match cmd {
+            CoreRemoteCommand::TogglePlayPause => RemoteCommand::TogglePlayPause,
+            CoreRemoteCommand::NextCue { steps } => RemoteCommand::NextCue { steps },
+            CoreRemoteCommand::PrevCue { steps } => RemoteCommand::PrevCue { steps },
+            CoreRemoteCommand::ToggleDrill => RemoteCommand::ToggleDrill,
+            CoreRemoteCommand::ToggleNeedsWork => RemoteCommand::ToggleNeedsWork,
+            CoreRemoteCommand::CycleSpeed { direction } => RemoteCommand::CycleSpeed { direction },
+            CoreRemoteCommand::CycleSubtitleMode => RemoteCommand::CycleSubtitleMode,
+            CoreRemoteCommand::AdvanceAbLoop => RemoteCommand::AdvanceAbLoop,
+            CoreRemoteCommand::AdjustPass { delta } => RemoteCommand::AdjustPass { delta },
+            CoreRemoteCommand::RequestStateSync => RemoteCommand::RequestStateSync,
+        }
+    }
+}
+
+impl From<RemoteCommand> for CoreRemoteCommand {
+    fn from(cmd: RemoteCommand) -> Self {
+        match cmd {
+            RemoteCommand::TogglePlayPause => CoreRemoteCommand::TogglePlayPause,
+            RemoteCommand::NextCue { steps } => CoreRemoteCommand::NextCue { steps },
+            RemoteCommand::PrevCue { steps } => CoreRemoteCommand::PrevCue { steps },
+            RemoteCommand::ToggleDrill => CoreRemoteCommand::ToggleDrill,
+            RemoteCommand::ToggleNeedsWork => CoreRemoteCommand::ToggleNeedsWork,
+            RemoteCommand::CycleSpeed { direction } => CoreRemoteCommand::CycleSpeed { direction },
+            RemoteCommand::CycleSubtitleMode => CoreRemoteCommand::CycleSubtitleMode,
+            RemoteCommand::AdvanceAbLoop => CoreRemoteCommand::AdvanceAbLoop,
+            RemoteCommand::AdjustPass { delta } => CoreRemoteCommand::AdjustPass { delta },
+            RemoteCommand::RequestStateSync => CoreRemoteCommand::RequestStateSync,
+        }
+    }
+}
+
+/// One decoded CMD packet: the Remote's wrapping sequence number plus the
+/// (canonical) command.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, uniffi::Record)]
+pub struct RemoteCommandPacket {
+    /// The Remote's wrapping sequence number (dedup key; never validated).
+    pub seq: u8,
+    /// The user intent.
+    pub command: RemoteCommand,
+}
+
+impl From<CoreRemoteCommandPacket> for RemoteCommandPacket {
+    fn from(p: CoreRemoteCommandPacket) -> Self {
+        RemoteCommandPacket { seq: p.seq, command: p.command.into() }
+    }
+}
+
+impl From<RemoteCommandPacket> for CoreRemoteCommandPacket {
+    fn from(p: RemoteCommandPacket) -> Self {
+        CoreRemoteCommandPacket { seq: p.seq, command: p.command.into() }
+    }
+}
+
+/// What happened on the phone, for the Remote to buzz about.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, uniffi::Enum)]
+pub enum RemoteFeedbackKind {
+    /// The playhead crossed into a new cue line.
+    LineCross,
+    /// The now-current cue is flagged Needs-work.
+    NeedsWorkCue,
+    /// Drill mode completed one loop wrap on the locked line.
+    DrillWrap,
+    /// A whole-clip Pass was earned.
+    PassIncremented,
+    /// A CMD packet was applied.
+    CommandAck,
+}
+
+impl From<CoreRemoteFeedbackKind> for RemoteFeedbackKind {
+    fn from(kind: CoreRemoteFeedbackKind) -> Self {
+        match kind {
+            CoreRemoteFeedbackKind::LineCross => RemoteFeedbackKind::LineCross,
+            CoreRemoteFeedbackKind::NeedsWorkCue => RemoteFeedbackKind::NeedsWorkCue,
+            CoreRemoteFeedbackKind::DrillWrap => RemoteFeedbackKind::DrillWrap,
+            CoreRemoteFeedbackKind::PassIncremented => RemoteFeedbackKind::PassIncremented,
+            CoreRemoteFeedbackKind::CommandAck => RemoteFeedbackKind::CommandAck,
+        }
+    }
+}
+
+impl From<RemoteFeedbackKind> for CoreRemoteFeedbackKind {
+    fn from(kind: RemoteFeedbackKind) -> Self {
+        match kind {
+            RemoteFeedbackKind::LineCross => CoreRemoteFeedbackKind::LineCross,
+            RemoteFeedbackKind::NeedsWorkCue => CoreRemoteFeedbackKind::NeedsWorkCue,
+            RemoteFeedbackKind::DrillWrap => CoreRemoteFeedbackKind::DrillWrap,
+            RemoteFeedbackKind::PassIncremented => CoreRemoteFeedbackKind::PassIncremented,
+            RemoteFeedbackKind::CommandAck => CoreRemoteFeedbackKind::CommandAck,
+        }
+    }
+}
+
+/// One FEEDBACK packet: the event kind plus the cue it concerns, if any.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, uniffi::Record)]
+pub struct RemoteFeedback {
+    /// What happened.
+    pub kind: RemoteFeedbackKind,
+    /// The cue the event concerns, if any.
+    pub cue_index: Option<u16>,
+}
+
+impl From<CoreRemoteFeedback> for RemoteFeedback {
+    fn from(f: CoreRemoteFeedback) -> Self {
+        RemoteFeedback { kind: f.kind.into(), cue_index: f.cue_index }
+    }
+}
+
+impl From<RemoteFeedback> for CoreRemoteFeedback {
+    fn from(f: RemoteFeedback) -> Self {
+        CoreRemoteFeedback { kind: f.kind.into(), cue_index: f.cue_index }
+    }
+}
+
+/// The full Remote status: one screen frame of the phone's study state,
+/// encoded into a STATE packet (16-byte header + MTU-sized UTF-8 title).
+/// Field domains are the wire domains: `step` is 0 (no Clip) or 1..=5,
+/// `rate_x100` clamps to 50..=200, and the title truncates to fit.
+#[derive(Debug, Clone, PartialEq, Eq, uniffi::Record)]
+pub struct RemoteState {
+    /// Playback is running.
+    pub is_playing: bool,
+    /// Drill mode is locked onto a line.
+    pub drill_mode: bool,
+    /// The current cue is flagged Needs-work.
+    pub current_cue_needs_work: bool,
+    /// Audio-only ghost mode.
+    pub audio_only: bool,
+    /// An A–B loop is actively looping.
+    pub ab_loop_active: bool,
+    /// `0` = no Clip loaded, else the current 100LS Step (1..=5).
+    pub step: u8,
+    /// Which subtitle track the phone is showing.
+    pub subtitle_mode: SubtitleMode,
+    /// Whole-clip Passes earned (the 100LS counter).
+    pub pass_count: u16,
+    /// The Pass goal (the "100").
+    pub pass_target: u16,
+    /// The cue covering the playhead, if any.
+    pub cue_index: Option<u16>,
+    /// Total cues in the loaded Clip's Target track.
+    pub cue_total: u16,
+    /// Drills completed on the current (or last) line.
+    pub drill_count: u16,
+    /// Playback rate × 100 (100 = 1.00×), domain 50..=200.
+    pub rate_x100: u8,
+    /// The clip title; encode truncates it to UTF-8 boundaries to fit.
+    pub title: String,
+}
+
+impl From<CoreRemoteState> for RemoteState {
+    fn from(s: CoreRemoteState) -> Self {
+        RemoteState {
+            is_playing: s.is_playing,
+            drill_mode: s.drill_mode,
+            current_cue_needs_work: s.current_cue_needs_work,
+            audio_only: s.audio_only,
+            ab_loop_active: s.ab_loop_active,
+            step: s.step,
+            subtitle_mode: s.subtitle_mode.into(),
+            pass_count: s.pass_count,
+            pass_target: s.pass_target,
+            cue_index: s.cue_index,
+            cue_total: s.cue_total,
+            drill_count: s.drill_count,
+            rate_x100: s.rate_x100,
+            title: s.title,
+        }
+    }
+}
+
+impl From<RemoteState> for CoreRemoteState {
+    fn from(s: RemoteState) -> Self {
+        CoreRemoteState {
+            is_playing: s.is_playing,
+            drill_mode: s.drill_mode,
+            current_cue_needs_work: s.current_cue_needs_work,
+            audio_only: s.audio_only,
+            ab_loop_active: s.ab_loop_active,
+            step: s.step,
+            subtitle_mode: s.subtitle_mode.into(),
+            pass_count: s.pass_count,
+            pass_target: s.pass_target,
+            cue_index: s.cue_index,
+            cue_total: s.cue_total,
+            drill_count: s.drill_count,
+            rate_x100: s.rate_x100,
+            title: s.title,
+        }
+    }
+}
+
+/// Map a Remote protocol failure onto the bridge error surface. A packet
+/// that fails v1 validation is invalid input, exactly like an `AbLoopError`.
+fn map_remote_err(_: RemoteProtocolError) -> CoreError {
+    CoreError::InvalidInput
+}
+
+// =====================================================================
 // Pure helpers exported directly
 // =====================================================================
 
@@ -1236,6 +1500,73 @@ pub fn pass_tracking_constants() -> Vec<f64> {
         core_study::MIN_CUE_COVERAGE,
         core_study::RESTART_THRESHOLD_SECONDS,
     ]
+}
+
+// =====================================================================
+// Remote GATT codec (ADR-0005) — pure functions over bytes
+// =====================================================================
+
+/// The frozen JoJo Remote GATT identity (ADR-0005): the advertised device
+/// name, service/characteristic UUIDs, Battery Service, and protocol
+/// version — everything a shell's BLE stack needs to discover the Remote.
+#[uniffi::export]
+pub fn remote_gatt_uuids() -> RemoteGattUuids {
+    RemoteGattUuids {
+        protocol_version: core_remote::REMOTE_PROTOCOL_VERSION,
+        device_name: core_remote::REMOTE_DEVICE_NAME.to_string(),
+        service_uuid: core_remote::REMOTE_SERVICE_UUID.to_string(),
+        cmd_char_uuid: core_remote::REMOTE_CMD_CHAR_UUID.to_string(),
+        state_char_uuid: core_remote::REMOTE_STATE_CHAR_UUID.to_string(),
+        feedback_char_uuid: core_remote::REMOTE_FEEDBACK_CHAR_UUID.to_string(),
+        battery_service_uuid: core_remote::BATTERY_SERVICE_UUID.to_string(),
+        battery_level_char_uuid: core_remote::BATTERY_LEVEL_CHAR_UUID.to_string(),
+    }
+}
+
+/// Encode a CMD packet: `[version, seq, opcode, arg]` (4 bytes). The
+/// command is canonicalized first, so the arg byte always decodes back
+/// unchanged.
+#[uniffi::export]
+pub fn encode_remote_command(packet: RemoteCommandPacket) -> Vec<u8> {
+    core_remote::encode_command(packet.into()).to_vec()
+}
+
+/// Decode a CMD packet (from the Remote's CMD notifications). Rejects wrong
+/// lengths, unknown versions, and unknown opcodes; normalizes the arg per
+/// the ADR-0005 table.
+#[uniffi::export]
+pub fn decode_remote_command(bytes: Vec<u8>) -> Result<RemoteCommandPacket> {
+    core_remote::decode_command(&bytes).map(RemoteCommandPacket::from).map_err(map_remote_err)
+}
+
+/// Encode a FEEDBACK packet: `[version, kind, cue_index_lo, cue_index_hi]`
+/// (4 bytes, little-endian; `null` cue index becomes the `0xFFFF` sentinel).
+#[uniffi::export]
+pub fn encode_remote_feedback(feedback: RemoteFeedback) -> Vec<u8> {
+    core_remote::encode_feedback(feedback.into()).to_vec()
+}
+
+/// Decode a FEEDBACK packet (mainly for tests and cross-implementation
+/// verification — the phone is the FEEDBACK's sender).
+#[uniffi::export]
+pub fn decode_remote_feedback(bytes: Vec<u8>) -> Result<RemoteFeedback> {
+    core_remote::decode_feedback(&bytes).map(RemoteFeedback::from).map_err(map_remote_err)
+}
+
+/// Encode a STATE packet: the 16-byte Night-Glass status header plus the
+/// clip title truncated to UTF-8 boundaries. `max_payload_bytes` is the
+/// **total packet budget** — pass the GATT write budget (`ATT_MTU − 3`;
+/// e.g. 20 for the minimum 23-byte MTU, which leaves `title_len ≤ 4`).
+#[uniffi::export]
+pub fn encode_remote_state(state: RemoteState, max_payload_bytes: u16) -> Vec<u8> {
+    core_remote::encode_state(&state.into(), max_payload_bytes)
+}
+
+/// Decode a STATE packet: strict v1 validation (length, version, field
+/// domains, UTF-8 title).
+#[uniffi::export]
+pub fn decode_remote_state(bytes: Vec<u8>) -> Result<RemoteState> {
+    core_remote::decode_state(&bytes).map(RemoteState::from).map_err(map_remote_err)
 }
 
 uniffi::setup_scaffolding!();
