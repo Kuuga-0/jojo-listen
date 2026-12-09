@@ -1,0 +1,13 @@
+# Binding-name configuration for the generated foreign-language files.
+[bindings.swift]
+# The Swift module the Xcode projects import.
+module_name = "JoJoCore"
+# The xcframework/FFI module name used by the modulemap and modulemap header.
+ffi_module_name = "JoJoCoreFFI"
+# Where the framework's header will live once packaged (relative to the
+# Swift package that consumes it).
+ffi_module_filename = "JoJoCoreFFI"
+
+[bindings.kotlin]
+# The Android package for the generated .kt files.
+package_name = "dev.jojo.listen.core"
