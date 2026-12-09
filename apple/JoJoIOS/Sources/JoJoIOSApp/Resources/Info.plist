@@ -20,6 +20,8 @@
 	<string>$(MARKETING_VERSION)</string>
 	<key>CFBundleVersion</key>
 	<string>$(CURRENT_PROJECT_VERSION)</string>
+	<key>NSBluetoothAlwaysUsageDescription</key>
+	<string>JoJo connects to the JoJo Remote (M5Stack DinMeter) over Bluetooth for hands-free commute controls — rotary dial and button commands while your phone stays in your pocket.</string>
 	<key>NSBonjourServices</key>
 	<array>
 		<string>_jojo-sync._tcp</string>
@@ -29,6 +31,7 @@
 	<key>UIBackgroundModes</key>
 	<array>
 		<string>audio</string>
+		<string>bluetooth-central</string>
 	</array>
 	<key>UILaunchScreen</key>
 	<dict/>

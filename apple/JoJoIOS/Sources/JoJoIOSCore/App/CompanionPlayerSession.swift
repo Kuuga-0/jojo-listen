@@ -36,6 +36,18 @@ public final class CompanionPlayerSession: RemoteCommandSink {
     private var lastPublishedHalfSecond = -1
     private var router: RemoteCommandRouter?
 
+    // MARK: - Pocket-signal hooks (the BLE JoJo Remote rides here)
+
+    /// Fired at every cue crossing, after the haptic policy — the BLE
+    /// Remote's `LineCross` / `NeedsWorkCue` pocket feedback rides here
+    /// in lockstep with what the learner feels.
+    public var onCueCrossed: ((_ cueIndex: Int, _ needsWork: Bool) -> Void)?
+    /// Fired when the A–B / Drill loop wraps B → A — one repetition
+    /// completed on the locked line (nil for a manual loop).
+    public var onDrillWrap: ((_ cueIndex: Int?) -> Void)?
+    /// Fired when the Step-5 tracker earned a whole-clip Pass.
+    public var onPassEarned: (() -> Void)?
+
     public init(container: CompanionContainer) {
         self.container = container
         self.viewModel = PlayerViewModel(core: container.core, secrets: container.secrets)
@@ -202,6 +214,7 @@ public final class CompanionPlayerSession: RemoteCommandSink {
         ) {
             container.haptics.fire(pattern)
         }
+        onCueCrossed?(index, needsWork)
     }
 
     // MARK: - Wiring
@@ -219,6 +232,16 @@ public final class CompanionPlayerSession: RemoteCommandSink {
         }
         playback.onEnded = { [weak self] in
             self?.playbackEnded()
+        }
+        playback.abLoop.onLoopWrap = { [weak self] cueIndex in
+            self?.onDrillWrap?(cueIndex)
+        }
+        // Chain after PlayerViewModel's own wiring (it records the
+        // earned Pass); the session announces it to the pocket signals.
+        let existingOnPassCompleted = playback.onPassCompleted
+        playback.onPassCompleted = { [weak self] in
+            existingOnPassCompleted?()
+            self?.onPassEarned?()
         }
     }
 
