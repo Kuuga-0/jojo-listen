@@ -97,10 +97,16 @@ targets:
         CFBundleShortVersionString: "$(MARKETING_VERSION)"
         CFBundleVersion: "$(CURRENT_PROJECT_VERSION)"
         UILaunchScreen: {}
-        # Playback must survive the commute: Clips keep playing with the
-        # screen locked or the app backgrounded (spokenAudio session).
+        # Playback and BLE Remote (ADR-0005) must survive the commute: Clips
+        # keep playing and DinMeter commands stay active with the screen locked.
         UIBackgroundModes:
           - audio
+          - bluetooth-central
+        # JoJo Remote (ADR-0005): bidirectional BLE GATT v1 over CoreBluetooth.
+        NSBluetoothAlwaysUsageDescription: >-
+          JoJo connects to the JoJo Remote (M5Stack DinMeter) over Bluetooth
+          for hands-free commute controls — rotary dial and button commands
+          while your phone stays in your pocket.
         # LAN sync (ADR-0003): device-to-device over the same WiFi, local
         # first — no server, no account, no cloud.
         NSBonjourServices:
