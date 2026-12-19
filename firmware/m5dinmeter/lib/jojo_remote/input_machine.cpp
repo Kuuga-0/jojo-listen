@@ -1,5 +1,7 @@
 #include "input_machine.hpp"
 
+#include <limits>
+
 namespace jojo {
 
 void InputMachine::Debounced::update(uint32_t now_ms, bool raw, uint32_t debounce_ms) {
@@ -36,14 +38,18 @@ InputAction InputMachine::flush_spin() {
     int32_t steps = pending_steps_;
     pending_steps_ = 0;
     if (steps != 0) {
+        uint32_t mag = 0;
         if (steps > 0) {
             a.event = InputEvent::NextCue;
+            mag = static_cast<uint32_t>(steps);
         } else {
             a.event = InputEvent::PrevCue;
-            steps = -steps;
+            mag = 0u - static_cast<uint32_t>(steps);
         }
-        if (steps > kMaxCueSteps) steps = kMaxCueSteps;
-        a.arg = static_cast<int8_t>(steps);
+        if (mag > static_cast<uint32_t>(kMaxCueSteps)) {
+            mag = static_cast<uint32_t>(kMaxCueSteps);
+        }
+        a.arg = static_cast<int8_t>(mag);
     }
     return a;
 }
@@ -92,7 +98,7 @@ InputAction InputMachine::tick(uint32_t now_ms, bool btn_raw, int encoder_delta)
                 phase_ = Phase::Idle;
                 click_count_ = 0;
             } else {
-                ++click_count_;
+                if (click_count_ < 255) ++click_count_;
                 phase_ = Phase::ClickWindow;
                 click_window_start_ms_ = now_ms;
             }
@@ -131,7 +137,17 @@ InputAction InputMachine::tick(uint32_t now_ms, bool btn_raw, int encoder_delta)
             have_immediate = true;
         } else {
             rotation_pending_ = true;
-            pending_steps_ += encoder_delta;
+            const int64_t sum = static_cast<int64_t>(pending_steps_) +
+                                static_cast<int64_t>(encoder_delta);
+            constexpr int64_t kMin = std::numeric_limits<int32_t>::min();
+            constexpr int64_t kMax = std::numeric_limits<int32_t>::max();
+            if (sum > kMax) {
+                pending_steps_ = std::numeric_limits<int32_t>::max();
+            } else if (sum < kMin) {
+                pending_steps_ = std::numeric_limits<int32_t>::min();
+            } else {
+                pending_steps_ = static_cast<int32_t>(sum);
+            }
             // A rotation interrupts a pending multi-click: the clicks
             // already made should not be lost.
             if (phase_ == Phase::ClickWindow) {

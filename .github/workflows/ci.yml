@@ -64,6 +64,9 @@ jobs:
         run: ./scripts/typecheck-ios.sh
         working-directory: apple/JoJoIOS
 
+      - name: Install XcodeGen
+        run: brew install xcodegen
+
       - name: Generate the Xcode project (XcodeGen)
         run: xcodegen generate --spec apple/project.yml
 
@@ -89,15 +92,21 @@ jobs:
           java-version: "17"
 
       - name: Set up Android SDK + NDK
-        uses: android-actions/setup-android@v3
-
-      - name: Install NDK
-        run: sdkmanager --install "ndk;27.0.12077973" >/dev/null
+        run: |
+          SDK_ROOT="${ANDROID_SDK_ROOT:-${ANDROID_HOME:-/usr/local/lib/android/sdk}}"
+          SDKMANAGER="$SDK_ROOT/cmdline-tools/latest/bin/sdkmanager"
+          test -x "$SDKMANAGER"
+          yes | "$SDKMANAGER" --licenses >/dev/null || true
+          "$SDKMANAGER" --install "ndk;27.0.12077973" "platforms;android-36" "build-tools;35.0.0" >/dev/null
+          test -d "$SDK_ROOT/ndk/27.0.12077973"
+          {
+            echo "ANDROID_HOME=$SDK_ROOT"
+            echo "ANDROID_SDK_ROOT=$SDK_ROOT"
+            echo "ANDROID_NDK_HOME=$SDK_ROOT/ndk/27.0.12077973"
+          } >> "$GITHUB_ENV"
 
       - name: Build the Rust core for Android (JNI libs + Kotlin bindings)
         run: JOJO_PROFILE=debug ./scripts/build-android-libs.sh
-        env:
-          ANDROID_NDK_HOME: ${{ env.ANDROID_SDK_ROOT }}/ndk/27.0.12077973
 
       - name: Test + build the app
         run: |
@@ -118,6 +127,19 @@ jobs:
         uses: actions/setup-python@v5
         with:
           python-version: "3.11"
+
+      - name: Ensure host C++ toolchain
+        run: command -v g++ >/dev/null || (sudo apt-get update && sudo apt-get install -y build-essential)
+
+      - name: Cache PlatformIO
+        uses: actions/cache@v4
+        with:
+          path: |
+            ~/.cache/pip
+            ~/.platformio
+          key: ${{ runner.os }}-pio-${{ hashFiles('firmware/m5dinmeter/platformio.ini') }}
+          restore-keys: |
+            ${{ runner.os }}-pio-
 
       - name: Install PlatformIO
         run: pip install platformio

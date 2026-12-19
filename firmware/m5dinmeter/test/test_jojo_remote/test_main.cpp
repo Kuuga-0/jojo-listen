@@ -111,7 +111,7 @@ void test_command_encode_rejects_invalid(void) {
     uint8_t out[4] = {0, 0, 0, 0};
     TEST_ASSERT_FALSE(encode_command(0, CommandOpcode::NextCue, 0, out));
     TEST_ASSERT_FALSE(encode_command(0, CommandOpcode::NextCue, -1, out));
-    TEST_ASSERT_FALSE(encode_command(0, CommandOpcode::NextCue, 128, out));
+    TEST_ASSERT_FALSE(encode_command(0, CommandOpcode::NextCue, -128, out));
     TEST_ASSERT_FALSE(encode_command(0, CommandOpcode::CycleSpeed, 0, out));
     TEST_ASSERT_FALSE(encode_command(0, CommandOpcode::CycleSpeed, 2, out));
     TEST_ASSERT_FALSE(encode_command(0, CommandOpcode::AdjustPass, 0, out));
@@ -288,15 +288,14 @@ void test_state_utf8_clamping(void) {
 
 void test_state_decode_rejects_invalid(void) {
     RemoteState r;
-    uint8_t buf[kStateMaxSize];
+    uint8_t buf[kStateMaxSize] = {};
 
     // too short
     TEST_ASSERT_FALSE(decode_state(buf, 15, r));
     TEST_ASSERT_FALSE(decode_state(nullptr, 16, r));
 
     // wrong version
-    uint8_t base[kStateHeaderSize];
-    std::memset(base, 0, sizeof(base));
+    uint8_t base[kStateHeaderSize] = {};
     base[0] = 0x01;
     base[15] = 0;
     std::memcpy(buf, base, kStateHeaderSize);
@@ -307,9 +306,14 @@ void test_state_decode_rejects_invalid(void) {
     // title_len disagrees with the packet length
     buf[15] = 4;
     TEST_ASSERT_FALSE(decode_state(buf, kStateHeaderSize, r));
-    TEST_ASSERT_FALSE(decode_state(buf, kStateHeaderSize + 4, r));  // len 20, title_len 0? -> retest
     buf[15] = 0;
+    TEST_ASSERT_FALSE(decode_state(buf, kStateHeaderSize + 4, r));
     TEST_ASSERT_TRUE(decode_state(buf, kStateHeaderSize, r));
+
+    // title_len exceeds kTitleMaxBytes
+    buf[15] = kTitleMaxBytes + 1;
+    TEST_ASSERT_FALSE(decode_state(buf, kStateHeaderSize, r));
+    buf[15] = 0;
 
     // step > 5
     buf[2] = 6;

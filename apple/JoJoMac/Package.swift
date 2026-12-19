@@ -12,6 +12,9 @@ let package = Package(
         // Matches JoJoKit (@Observable / Observation requires macOS 14).
         .macOS(.v14),
     ],
+    products: [
+        .library(name: "JoJoMacCore", targets: ["JoJoMacCore"]),
+    ],
     dependencies: [
         // The shared Apple-side package: design system, domain seam
         // (`JoJoCoreClient`), playback, Keychain, cross-platform views.

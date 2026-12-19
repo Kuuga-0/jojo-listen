@@ -79,8 +79,14 @@ void FeedbackEngine::tick(uint32_t now_ms) {
     if (!running_ || seq_ == nullptr) return;
 
     while (running_) {
+        if (step_ >= seq_len_) {
+            running_ = false;
+            step_ = kInvalidStep;
+            return;
+        }
         const ToneStep& ts = seq_[step_];
-        uint32_t step_len = ts.duration_ms + ts.pause_ms;
+        uint32_t step_len =
+            static_cast<uint32_t>(ts.duration_ms) + static_cast<uint32_t>(ts.pause_ms);
         if (step_len == 0) {  // past the end (a zero-length trailing entry)
             running_ = false;
             step_ = kInvalidStep;

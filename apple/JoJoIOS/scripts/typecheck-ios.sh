@@ -21,10 +21,13 @@
 set -euo pipefail
 cd "$(dirname "$0")/.."   # apple/JoJoIOS
 
-XCODE=/Applications/Xcode.app
-SIM_SDK="$XCODE/Contents/Developer/Platforms/iPhoneSimulator.platform/Developer/SDKs/iPhoneSimulator.sdk"
+DEV_DIR="$(xcode-select -p 2>/dev/null || true)"
+if [[ -z "$DEV_DIR" || ! -d "$DEV_DIR/Platforms/iPhoneSimulator.platform" ]]; then
+  DEV_DIR="/Applications/Xcode.app/Contents/Developer"
+fi
+SIM_SDK="$DEV_DIR/Platforms/iPhoneSimulator.platform/Developer/SDKs/iPhoneSimulator.sdk"
 TARGET=arm64-apple-ios17.0-simulator
-TOOLCHAIN_PLUGINS="$XCODE/Contents/Developer/Toolchains/XcodeDefault.xctoolchain/usr/lib/swift/host/plugins"
+TOOLCHAIN_PLUGINS="$DEV_DIR/Toolchains/XcodeDefault.xctoolchain/usr/lib/swift/host/plugins"
 MODULES_DIR=.build/ios-modules
 FFI_FRAMEWORK="../JoJoKit/Frameworks/JoJoCoreFFI.xcframework"
 FFI_MODULEMAP="$FFI_FRAMEWORK/ios-arm64-simulator/Headers/module.modulemap"

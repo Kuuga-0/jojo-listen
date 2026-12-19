@@ -4,7 +4,13 @@ namespace jojo {
 
 namespace {
 
-// True when [s, s+len) is a well-formed UTF-8 sequence.
+uint16_t read_u16_le(const uint8_t* p) {
+    return static_cast<uint16_t>(
+        static_cast<uint16_t>(p[0]) |
+        static_cast<uint16_t>(static_cast<uint16_t>(p[1]) << 8));
+}
+
+// True when [s, s+len) is a well-formed UTF-8 sequence (RFC 3629).
 bool is_valid_utf8(const uint8_t* s, size_t len) {
     size_t i = 0;
     while (i < len) {
@@ -22,9 +28,16 @@ bool is_valid_utf8(const uint8_t* s, size_t len) {
             return false;  // stray continuation byte or invalid lead
         }
         if (c == 0xC0 || c == 0xC1 || c >= 0xF5) return false;  // overlong / out of range
-        if (i + cont >= len) return false;  // truncated sequence
+        if (cont >= len - i) return false;  // truncated sequence
         for (size_t k = 1; k <= cont; ++k) {
             if ((s[i + k] & 0xC0) != 0x80) return false;
+        }
+        if (cont == 2) {
+            if (c == 0xE0 && s[i + 1] < 0xA0) return false;   // overlong 3-byte
+            if (c == 0xED && s[i + 1] >= 0xA0) return false;  // UTF-16 surrogate
+        } else if (cont == 3) {
+            if (c == 0xF0 && s[i + 1] < 0x90) return false;   // overlong 4-byte
+            if (c == 0xF4 && s[i + 1] >= 0x90) return false;  // > U+10FFFF
         }
         i += cont + 1;
     }
@@ -44,7 +57,7 @@ bool command_arg_valid(CommandOpcode op, int8_t arg) {
         return arg == 0;
     case CommandOpcode::NextCue:
     case CommandOpcode::PrevCue:
-        return arg >= 1 && arg <= 127;
+        return arg >= 1;
     case CommandOpcode::CycleSpeed:
     case CommandOpcode::AdjustPass:
         return arg == 1 || arg == -1;
@@ -53,7 +66,7 @@ bool command_arg_valid(CommandOpcode op, int8_t arg) {
 }
 
 bool encode_command(uint8_t seq, CommandOpcode op, int8_t arg, uint8_t out[4]) {
-    if (!command_arg_valid(op, arg)) return false;
+    if (out == nullptr || !command_arg_valid(op, arg)) return false;
     out[0] = kProtocolVersion;
     out[1] = seq;
     out[2] = static_cast<uint8_t>(op);
@@ -80,6 +93,7 @@ bool decode_command(const uint8_t* data, size_t len, CommandPacket& out) {
 }
 
 bool encode_feedback(FeedbackKind kind, uint16_t cue_index, uint8_t out[4]) {
+    if (out == nullptr) return false;
     uint8_t k = static_cast<uint8_t>(kind);
     if (k < 0x01 || k > 0x05) return false;
     out[0] = kProtocolVersion;
@@ -95,8 +109,7 @@ bool decode_feedback(const uint8_t* data, size_t len, RemoteFeedback& out) {
     uint8_t k = data[1];
     if (k < 0x01 || k > 0x05) return false;
     out.kind = static_cast<FeedbackKind>(k);
-    out.cue_index = static_cast<uint16_t>(data[2]) |
-                   (static_cast<uint16_t>(data[3]) << 8);
+    out.cue_index = read_u16_le(data + 2);
     return true;
 }
 
@@ -187,11 +200,11 @@ bool decode_state(const uint8_t* data, size_t len, RemoteState& out) {
     r.ab_loop_active = (flags & kFlagAbLoopActive) != 0;
     r.step = step;
     r.subtitle_mode = static_cast<SubtitleMode>(sub);
-    r.pass_count = static_cast<uint16_t>(data[4]) | (static_cast<uint16_t>(data[5]) << 8);
-    r.pass_target = static_cast<uint16_t>(data[6]) | (static_cast<uint16_t>(data[7]) << 8);
-    r.cue_index = static_cast<uint16_t>(data[8]) | (static_cast<uint16_t>(data[9]) << 8);
-    r.cue_total = static_cast<uint16_t>(data[10]) | (static_cast<uint16_t>(data[11]) << 8);
-    r.drill_count = static_cast<uint16_t>(data[12]) | (static_cast<uint16_t>(data[13]) << 8);
+    r.pass_count = read_u16_le(data + 4);
+    r.pass_target = read_u16_le(data + 6);
+    r.cue_index = read_u16_le(data + 8);
+    r.cue_total = read_u16_le(data + 10);
+    r.drill_count = read_u16_le(data + 12);
     r.rate_x100 = data[14];
     r.title.assign(reinterpret_cast<const char*>(data + kStateHeaderSize), title_len);
 
