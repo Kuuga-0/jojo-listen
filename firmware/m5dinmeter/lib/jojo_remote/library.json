@@ -1,0 +1,9 @@
+{
+  "name": "JoJoRemote",
+  "version": "1.0.0",
+  "description": "JoJo Remote pure logic: frozen BLE GATT v1 protocol codec, rotary/push input gesture machine, buzzer feedback patterns, and the Night-Glass display model. Compiles on host (native tests) and ESP32-S3.",
+  "keywords": ["jojo", "ble", "gatt", "protocol", "input", "display"],
+  "license": "proprietary",
+  "frameworks": "*",
+  "platforms": "*"
+}

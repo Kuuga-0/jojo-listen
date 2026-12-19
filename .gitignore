@@ -1,18 +1,22 @@
-# Dependencies
-node_modules/
-.pnpm-store/
+# Rust
+target/
 
-# Build outputs
-dist/
-*.tsbuildinfo
+# SwiftPM / Xcode (per-package .gitignores in apple/ also cover these)
+.build/
+DerivedData/
+apple/*.xcodeproj/
 
-# Logs
-*.log
-npm-debug.log*
-yarn-debug.log*
-yarn-error.log*
-pnpm-debug.log*
-lerna-debug.log*
+# Android (gradle, emulator, and local SDK paths — see android/.gitignore)
+android/local.properties
+android/.gradle/
+android/**/build/
+
+# Generated native artifacts (produced by scripts/build-apple-xcframework.sh
+# and scripts/build-android-libs.sh — regenerate, don't commit)
+apple/JoJoKit/Frameworks/JoJoCoreFFI.xcframework
+apple/JoJoKit/Sources/JoJoCoreBindings/JoJoCore.swift
+android/app/src/main/jniLibs/*/*.so
+android/app/src/main/java/dev/
 
 # Editor
 .vscode/*
@@ -28,9 +32,8 @@ lerna-debug.log*
 .DS_Store
 Thumbs.db
 
-# Tauri
-src-tauri/target/
-src-tauri/gen/schemas
+# Logs
+*.log
 
 # Keep .sisyphus for project tracking
 !.sisyphus/

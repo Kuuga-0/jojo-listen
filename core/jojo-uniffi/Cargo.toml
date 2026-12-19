@@ -1,0 +1,23 @@
+[package]
+name = "jojo-uniffi"
+description = "UniFFI bridge exposing jojo-core to Swift (macOS/iOS) and Kotlin (Android)."
+version.workspace = true
+edition.workspace = true
+license = "MIT"
+
+[lib]
+name = "jojo_uniffi"
+crate-type = ["staticlib", "cdylib", "rlib"]
+
+[dependencies]
+jojo-core = { path = "../jojo-core" }
+thiserror = "2"
+# "cli" pulls in the bindgen runtime so `cargo run -p jojo-uniffi --bin
+# uniffi-bindgen` works without a globally installed CLI; "build" provides
+# the scaffolding plumbing for proc-macro mode.
+uniffi = { version = "0.29", features = ["build", "cli"] }
+
+# The bindgen binary so shells can generate Swift/Kotlin without a global CLI.
+[[bin]]
+name = "uniffi-bindgen"
+path = "src/bin/uniffi-bindgen.rs"
